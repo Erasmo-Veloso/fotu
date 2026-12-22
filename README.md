@@ -68,4 +68,8 @@ PostgreSQL e Redis guardam os dados em volumes Docker. O volume S3Mock tenta con
 npm run lint
 npm run typecheck
 npm run build
+uv run --locked --directory worker ruff check .
+uv run --locked --directory worker pytest
 ```
+
+O GitHub Actions executa estas verificações em cada pull request para `main` e em cada push para `main`. O job instala as dependências JavaScript com `npm ci` e sincroniza o worker com `uv.lock`; `--locked` faz o comando falhar se o lockfile estiver desactualizado. Não são necessários serviços ou segredos externos.
