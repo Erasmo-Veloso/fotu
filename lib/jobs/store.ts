@@ -1,0 +1,59 @@
+import { pool } from "@/lib/auth/store";
+import type { JobProgress, JobStore } from "./handlers";
+
+const projection = `j.public_id, a.public_id AS asset_public_id, j.purpose, j.status, j.attempts, j.max_attempts, j.available_at, j.last_error, j.created_at, j.updated_at, j.completed_at`;
+export const jobStore: JobStore = {
+  async create(accountId, eventPublicId, assetPublicId, purpose) {
+    const result = await pool.query(`INSERT INTO processing_jobs (account_id, event_id, asset_id, purpose)
+      SELECT e.account_id, e.id, a.id, $4 FROM events e JOIN assets a ON a.event_id = e.id AND a.account_id = e.account_id
+      WHERE e.account_id = $1 AND e.public_id = $2 AND a.public_id = $3 AND a.status = 'uploaded'
+      ON CONFLICT (event_id, asset_id, purpose) DO UPDATE SET purpose = EXCLUDED.purpose
+      RETURNING public_id, purpose, status, attempts, max_attempts, available_at, last_error, created_at, updated_at, completed_at,
+        (SELECT public_id FROM assets WHERE id = processing_jobs.asset_id) AS asset_public_id`, [accountId, eventPublicId, assetPublicId, purpose]);
+    return (result.rows[0] as JobProgress | undefined) ?? null;
+  },
+  async list(accountId, eventPublicId) {
+    const event = await pool.query("SELECT id FROM events WHERE account_id = $1 AND public_id = $2", [accountId, eventPublicId]);
+    if (!event.rows[0]) return null;
+    const result = await pool.query(`SELECT ${projection} FROM processing_jobs j JOIN assets a ON a.id = j.asset_id WHERE j.account_id = $1 AND j.event_id = $2 ORDER BY j.created_at DESC`, [accountId, event.rows[0].id]);
+    return result.rows as JobProgress[];
+  },
+};
+
+// Worker contract: atomically claims one due job and receives a fencing token.
+// Every heartbeat/finish must match both job id and lease token.
+export async function claimJob(leaseSeconds = 60) {
+  const result = await pool.query(`WITH candidate AS (
+      SELECT id FROM processing_jobs WHERE status = 'queued' AND available_at <= now() AND attempts < max_attempts
+      ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1
+    )
+    UPDATE processing_jobs j SET status = 'running', attempts = j.attempts + 1,
+      lease_token = gen_random_uuid(), lease_expires_at = now() + ($1::integer * interval '1 second'),
+      updated_at = now() FROM candidate c WHERE j.id = c.id
+    RETURNING j.id, j.event_id, j.asset_id, j.purpose, j.attempts, j.max_attempts, j.lease_token, j.lease_expires_at`, [leaseSeconds]);
+  return result.rows[0] ?? null;
+}
+
+export async function recoverExpiredLeases() {
+  await pool.query(`UPDATE processing_jobs SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+    available_at = CASE WHEN attempts >= max_attempts THEN available_at ELSE now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') END,
+    lease_token = NULL, lease_expires_at = NULL, completed_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
+    last_error = 'Worker lease expired', updated_at = now() WHERE status = 'running' AND lease_expires_at <= now()`);
+}
+
+export async function finishJob(id: string, leaseToken: string, outcome: { error?: string }) {
+  const failed = typeof outcome.error === "string";
+  const result = await pool.query(`UPDATE processing_jobs SET
+    status = CASE WHEN NOT $3 THEN 'succeeded' WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+    available_at = CASE WHEN $3 AND attempts < max_attempts THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') ELSE available_at END,
+    lease_token = NULL, lease_expires_at = NULL, last_error = CASE WHEN $3 THEN left($4, 2000) ELSE NULL END,
+    completed_at = CASE WHEN NOT $3 OR attempts >= max_attempts THEN now() ELSE NULL END, updated_at = now()
+    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING status`, [id, leaseToken, failed, outcome.error ?? null]);
+  return (result.rows[0] as { status: string } | undefined) ?? null;
+}
+
+export async function renewJobLease(id: string, leaseToken: string, leaseSeconds = 60) {
+  const result = await pool.query(`UPDATE processing_jobs SET lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
+    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING lease_expires_at`, [id, leaseToken, leaseSeconds]);
+  return (result.rows[0] as { lease_expires_at: Date } | undefined) ?? null;
+}
