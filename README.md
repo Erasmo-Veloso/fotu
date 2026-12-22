@@ -23,6 +23,49 @@ O projecto está na fase de definição técnica e preparação do MVP. O primei
 - Eliminação controlada de selfies, embeddings e dados temporários.
 - Arquitectura simples, modular e preparada para evoluir.
 
-## Desenvolvimento
+## Desenvolvimento local
 
-As instruções de instalação e execução serão adicionadas quando a fundação do projecto for criada.
+### Requisitos
+
+- Node.js 22 ou superior e npm 11 ou superior
+- Docker com Docker Compose v2
+- Python 3.12 ou superior (para o worker)
+
+### Serviços locais
+
+Na raiz do repositório, copie o exemplo de variáveis e inicie PostgreSQL, Redis e armazenamento S3 compatível:
+
+```bash
+cp .env.example .env.local
+docker compose up -d
+docker compose ps
+```
+
+O Compose usa o S3Mock da Adobe para armazenamento S3 local. O bucket `fotu-local` é criado no arranque. O S3Mock implementa um subconjunto da API S3 para desenvolvimento e integração local; use path-style access. Os serviços ficam disponíveis apenas no host local:
+
+| Serviço | Endereço local | Credenciais |
+| --- | --- | --- |
+| PostgreSQL | `localhost:5432` | `fotu` / `fotu_local`, base `fotu` |
+| Redis | `localhost:6379` | sem palavra-passe |
+| S3Mock | `http://localhost:9090` | quaisquer credenciais de teste |
+
+As credenciais S3 de `.env.example` são valores de teste aceites pelo S3Mock. Não as reutilize fora do ambiente de desenvolvimento. O ficheiro `.env.local` é ignorado pelo Git. PostgreSQL, Redis e S3Mock estão ligados a `127.0.0.1` e não ficam expostos na rede.
+
+Para iniciar a aplicação Next.js:
+
+```bash
+npm install
+npm run dev
+```
+
+A aplicação ficará disponível em `http://localhost:3000`. Para executar o worker, siga as instruções em [`worker/README.md`](worker/README.md). O worker ainda não integra estes serviços.
+
+PostgreSQL e Redis guardam os dados em volumes Docker. O volume S3Mock tenta conservar os ficheiros para desenvolvimento local, mas o S3Mock não garante que os dados possam ser reutilizados entre arranques; não o use como armazenamento durável. `docker compose down` mantém os volumes Docker e `docker compose down -v` remove-os, incluindo o volume S3Mock.
+
+### Verificações
+
+```bash
+npm run lint
+npm run typecheck
+npm run build
+```
