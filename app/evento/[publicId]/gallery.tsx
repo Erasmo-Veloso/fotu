@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import Image from "next/image";
+import { RequestGeneration } from "@/lib/search/request-generation";
 
 type Match = { asset_id: string };
 export default function Gallery({ publicId }: { publicId: string }) {
@@ -11,6 +12,8 @@ export default function Gallery({ publicId }: { publicId: string }) {
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [session, setSession] = useState("");
   const activeSessionRef = useRef("");
+  const searchGeneration = useRef(new RequestGeneration());
+  const searchAbort = useRef<AbortController | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [imageLoading, setImageLoading] = useState<Record<string, boolean>>({});
@@ -28,6 +31,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
   }
   function clearSearch() {
     const activeSession = session;
+    searchGeneration.current.invalidate(); searchAbort.current?.abort(); searchAbort.current = null; setBusy(false);
     activeSessionRef.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setError("");
     if (activeSession) void fetch(`/api/public/events/${publicId}/search`, { method: "DELETE", headers: { Authorization: `Bearer ${activeSession}` }, cache: "no-store" });
   }
@@ -37,16 +41,22 @@ export default function Gallery({ publicId }: { publicId: string }) {
     catch { setError("Não foi possível carregar o aviso de privacidade. Tente novamente."); }
   }
   async function search(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setMatches(null);
+    event.preventDefault(); searchAbort.current?.abort();
+    const generation = searchGeneration.current.begin();
+    const controller = new AbortController(); searchAbort.current = controller;
+    setBusy(true); setError(""); setMatches(null);
     try {
       const form = new FormData(event.currentTarget); form.set("consent", "true"); form.set("consent_version", "selfie-search-v1");
       setMatches(null); setSession(""); setUrls({});
-      const response = await fetch(`/api/public/events/${publicId}/search`, { method: "POST", body: form, cache: "no-store" }); const body = await response.json();
+      const response = await fetch(`/api/public/events/${publicId}/search`, { method: "POST", body: form, cache: "no-store", signal: controller.signal });
+      const body = await response.json();
+      if (!searchGeneration.current.isCurrent(generation)) return;
       if (!response.ok) throw new Error(body.error ?? "Pesquisa indisponível.");
       activeSessionRef.current = body.search_session_id; setMatches(body.results ?? []); setSession(body.search_session_id);
       for (const match of (body.results ?? []) as Match[]) void loadImage(match.asset_id, body.search_session_id);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "A pesquisa falhou. Tente novamente."); }
-    finally { setBusy(false); }
+    } catch (reason) {
+      if (searchGeneration.current.isCurrent(generation) && !(reason instanceof DOMException && reason.name === "AbortError")) setError(reason instanceof Error ? reason.message : "A pesquisa falhou. Tente novamente.");
+    } finally { if (searchGeneration.current.isCurrent(generation)) { setBusy(false); searchAbort.current = null; } }
   }
   async function download(assetId: string) {
     const response = await fetch(`/api/public/events/${publicId}/assets/${assetId}/download`, { headers: { Authorization: `Bearer ${session}` }, cache: "no-store" });
