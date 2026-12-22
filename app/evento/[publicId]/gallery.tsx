@@ -21,6 +21,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [imageLoading, setImageLoading] = useState<Record<string, boolean>>({});
+  const [downloadErrors, setDownloadErrors] = useState<Record<string, boolean>>({});
   async function loadImage(assetId: string, activeSession = session) {
     setImageLoading((state) => ({ ...state, [assetId]: true })); setImageErrors((state) => ({ ...state, [assetId]: false }));
     try {
@@ -81,9 +82,17 @@ export default function Gallery({ publicId }: { publicId: string }) {
     } finally { if (searchGeneration.current.isCurrent(generation)) { setBusy(false); searchAbort.current = null; } }
   }
   async function download(assetId: string) {
-    const response = await fetch(`/api/public/events/${publicId}/assets/${assetId}/download`, { headers: { Authorization: `Bearer ${session}` }, cache: "no-store" });
-    if (!response.ok) { setError("A sessão expirou. Pesquise novamente para descarregar as fotografias."); return; }
-    const { url } = await response.json(); window.location.assign(url);
+    setDownloadErrors((state) => ({ ...state, [assetId]: false }));
+    try {
+      const response = await fetch(`/api/public/events/${publicId}/assets/${assetId}/download`, { headers: { Authorization: `Bearer ${session}` }, cache: "no-store" });
+      if (!response.ok) throw new Error("A sessão expirou ou o descarregamento não está disponível.");
+      const body = await response.json() as { url?: string };
+      if (!body.url) throw new Error("Não foi possível obter o endereço temporário.");
+      window.location.assign(body.url);
+    } catch (reason) {
+      setDownloadErrors((state) => ({ ...state, [assetId]: true }));
+      setError(reason instanceof Error ? reason.message : "Não foi possível iniciar o descarregamento. Tente novamente.");
+    }
   }
   return <section className="gallery-search" aria-labelledby="search-title">
     <h2 id="search-title">Encontre as suas fotografias</h2><p className="hero-description">Escolha uma selfie nítida. A pesquisa é temporária e não cria uma conta.</p>
@@ -98,6 +107,6 @@ export default function Gallery({ publicId }: { publicId: string }) {
     {revocation === "confirmed" && <p role="status">Pesquisa cancelada e consentimento retirado.</p>}
     {error && <p role="alert" className="state-error">{error}</p>}
     {matches && matches.length === 0 && <p role="status" className="empty-state">Não encontrámos fotografias. Experimente uma selfie com o rosto bem iluminado.</p>}
-    {matches && matches.length > 0 && <><p role="status">Encontrámos {matches.length} {matches.length === 1 ? "fotografia" : "fotografias"}. Disponíveis durante 15 minutos.</p><button className="button" onClick={clearSearch}>Limpar pesquisa e retirar consentimento</button><div className="asset-grid">{matches.map((item) => <article className="asset-card" key={item.asset_id}>{urls[item.asset_id] ? <Image className="asset-preview" src={urls[item.asset_id]} alt="Fotografia encontrada na pesquisa" width={640} height={480} unoptimized/> : imageErrors[item.asset_id] ? <div role="alert">Não foi possível carregar esta fotografia. <button onClick={() => loadImage(item.asset_id)}>Tentar novamente</button></div> : <div className="asset-placeholder" role="status">{imageLoading[item.asset_id] ? "A carregar…" : <button onClick={() => loadImage(item.asset_id)}>Carregar fotografia</button>}</div>}<button className="button button-primary" onClick={() => download(item.asset_id)} aria-label={`Descarregar fotografia ${item.asset_id}`}>Descarregar</button></article>)}</div></>}
+    {matches && matches.length > 0 && <><p role="status">Encontrámos {matches.length} {matches.length === 1 ? "fotografia" : "fotografias"}. Disponíveis durante 15 minutos.</p><button className="button" onClick={clearSearch}>Limpar pesquisa e retirar consentimento</button><div className="asset-grid">{matches.map((item) => <article className="asset-card" key={item.asset_id}>{urls[item.asset_id] ? <Image className="asset-preview" src={urls[item.asset_id]} alt="Fotografia encontrada na pesquisa" width={640} height={480} unoptimized/> : imageErrors[item.asset_id] ? <div role="alert">Não foi possível carregar esta fotografia. <button onClick={() => loadImage(item.asset_id)}>Tentar novamente</button></div> : <div className="asset-placeholder" role="status">{imageLoading[item.asset_id] ? "A carregar…" : <button onClick={() => loadImage(item.asset_id)}>Carregar fotografia</button>}</div>}{downloadErrors[item.asset_id] && <p role="alert">Falha no descarregamento. <button onClick={() => download(item.asset_id)}>Tentar novamente</button></p>}<button className="button button-primary" onClick={() => download(item.asset_id)} aria-label={`Descarregar fotografia ${item.asset_id}`}>Descarregar</button></article>)}</div></>}
   </section>;
 }
