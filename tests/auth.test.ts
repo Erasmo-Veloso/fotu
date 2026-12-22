@@ -41,7 +41,7 @@ describe("authentication handlers and protected access", () => {
     assert.equal(createdFor, user.id);
   });
 
-  it("limits repeated login attempts and blocks before password verification", async () => {
+  it("limits repeated failed login attempts while preserving generic responses", async () => {
     let compared = 0;
     const limiter = new InMemoryLoginRateLimiter(2, 60_000, () => 1_000);
     const login = createLoginHandler({ rateLimiter: limiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
@@ -51,7 +51,26 @@ describe("authentication handlers and protected access", () => {
     const limited = await login(makeRequest("203.0.113.99"));
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: "E-mail ou palavra-passe incorrectos." });
-    assert.equal(compared, 2);
+    assert.equal(compared, 3);
+  });
+  it("allows valid credentials after the failed-attempt threshold", async () => {
+    const account = { id: "known-account", email: "photographer@example.test", password_hash: "known-hash" };
+    const limiter = new InMemoryLoginRateLimiter(1, 60_000, () => 1_000);
+    let sessionsCreated = 0;
+    const login = createLoginHandler({
+      rateLimiter: limiter,
+      findAccount: async () => account,
+      createSession: async () => { sessionsCreated += 1; },
+      comparePassword: async (password) => password === "correct-password",
+    });
+    const request = (password: string) => new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: account.email, password }) });
+    assert.equal((await login(request("wrong-one"))).status, 401);
+    const throttledFailure = await login(request("wrong-two"));
+    assert.equal(throttledFailure.status, 429);
+    assert.deepEqual(await throttledFailure.json(), { error: "E-mail ou palavra-passe incorrectos." });
+    const validLogin = await login(request("correct-password"));
+    assert.equal(validLogin.status, 200);
+    assert.equal(sessionsCreated, 1);
   });
   it("ignores spoofed forwarding headers by default and enforces the stable email bucket", async () => {
     delete process.env.FOTU_TRUSTED_CLIENT_IP_HEADER;
