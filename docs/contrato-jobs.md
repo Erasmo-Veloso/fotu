@@ -22,7 +22,7 @@ Todo o acesso e resultado é limitado ao `event_id` do job; referências de asse
 
 ## Erro
 
-O resultado de falha v1 é `{code: JobErrorCode, retryable: boolean}`, validado por `isJobErrorV1` / `parse_job_error_v1`; os códigos permitidos estão fechados no código-fonte e exemplificados em `contracts/jobs/v1/job-error.json`. `retryable` tem mapeamento único por código, definido igualmente em TypeScript e Python; combinações divergentes são inválidas. São retryable `storage_unavailable`, `processing_failed` e `lease_expired`; os restantes códigos são permanentes. Não há campo de mensagem. Excepções nunca são transportadas nem persistidas. O código `last_error` contém somente um dos códigos seguros. A API converte códigos em texto de interface localmente. Sucesso não tem erro.
+O resultado de falha v1 é `{code: JobErrorCode, retryable: boolean}`, validado por `isJobErrorV1` / `parse_job_error_v1`; os códigos permitidos estão fechados no código-fonte e exemplificados em `contracts/jobs/v1/job-error.json`. `retryable` tem mapeamento único por código, definido igualmente em TypeScript e Python; combinações divergentes são inválidas tanto na validação como nas fronteiras de conclusão (`finishJob` e `PostgresJobQueue.finish`). São retryable `storage_unavailable`, `processing_failed` e `lease_expired`; os restantes códigos são permanentes. Não há campo de mensagem. Excepções nunca são transportadas nem persistidas. O código `last_error` contém somente um dos códigos seguros. A API converte códigos em texto de interface localmente. Sucesso não tem erro.
 
 ## Evolução
 

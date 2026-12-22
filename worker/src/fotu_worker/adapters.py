@@ -8,7 +8,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from .contracts import JOB_ERROR_CODES
+from .contracts import JOB_ERROR_CODES, JOB_ERROR_RETRYABLE
 from .indexing import FaceIndexJob, PermanentIndexError, TransientIndexError
 
 
@@ -86,8 +86,12 @@ class PostgresJobQueue:
     def finish(self, job_id: str, lease_token: str, status: str, error: str | None = None) -> bool:
         if status not in {"success", "transient", "permanent"}:
             raise ValueError("unsupported job outcome")
+        if status == "success" and error is not None:
+            raise ValueError("success cannot include an error code")
         if status != "success" and error not in JOB_ERROR_CODES:
             raise ValueError("unsupported job error code")
+        if status != "success" and (status == "transient") is not JOB_ERROR_RETRYABLE[error]:
+            raise ValueError("job outcome does not match error retryability")
         with self.pool.connection() as conn:
             row = conn.execute(
                 """UPDATE processing_jobs SET

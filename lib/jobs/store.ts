@@ -1,4 +1,5 @@
 import { pool } from "@/lib/auth/store";
+import { JOB_ERROR_RETRYABLE, type JobErrorCode } from "@/lib/contracts/jobs";
 import type { JobProgress, JobStore } from "./handlers";
 
 const projection = `j.public_id, a.public_id AS asset_public_id, j.purpose, j.status, j.attempts, j.max_attempts, j.available_at, j.last_error, j.created_at, j.updated_at, j.completed_at`;
@@ -41,11 +42,19 @@ export async function recoverExpiredLeases() {
     last_error = 'lease_expired', updated_at = now() WHERE status = 'running' AND lease_expires_at <= now()`);
 }
 
-export type JobOutcome = { kind: "success" } | { kind: "failure"; code: import("@/lib/contracts/jobs").JobErrorCode; retryable: boolean };
+export type JobOutcome = { kind: "success" } | { kind: "failure"; code: JobErrorCode; retryable: boolean };
+
+export function validateJobOutcome(outcome: JobOutcome): boolean {
+  if (outcome.kind === "success") return false;
+  if (outcome.retryable !== JOB_ERROR_RETRYABLE[outcome.code]) {
+    throw new TypeError("Job retryability does not match its error code");
+  }
+  return outcome.retryable;
+}
 
 export async function finishJob(id: string, leaseToken: string, outcome: JobOutcome) {
   const failed = outcome.kind === "failure";
-  const retryable = failed && outcome.retryable;
+  const retryable = validateJobOutcome(outcome);
   const result = await pool.query(`UPDATE processing_jobs SET
     status = CASE WHEN NOT $3 THEN 'succeeded' WHEN NOT $4 OR attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
     available_at = CASE WHEN $4 AND attempts < max_attempts THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') ELSE available_at END,
