@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { RequestGeneration } from "@/lib/search/request-generation";
+import { cancelSearchRequest } from "@/lib/search/cancel-request";
 
 type Match = { asset_id: string };
 export default function Gallery({ publicId }: { publicId: string }) {
@@ -15,6 +16,8 @@ export default function Gallery({ publicId }: { publicId: string }) {
   const searchGeneration = useRef(new RequestGeneration());
   const searchAbort = useRef<AbortController | null>(null);
   const searchRequestId = useRef("");
+  const pendingRevocationId = useRef("");
+  const [revocation, setRevocation] = useState<"idle" | "pending" | "failed" | "confirmed">("idle");
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [imageLoading, setImageLoading] = useState<Record<string, boolean>>({});
@@ -30,11 +33,27 @@ export default function Gallery({ publicId }: { publicId: string }) {
     } catch { setImageErrors((state) => ({ ...state, [assetId]: true })); }
     finally { setImageLoading((state) => ({ ...state, [assetId]: false })); }
   }
+  async function revokeRequest(requestId: string) {
+    pendingRevocationId.current = requestId;
+    setRevocation("pending");
+    try {
+      await cancelSearchRequest(publicId, requestId);
+      if (pendingRevocationId.current === requestId) {
+        pendingRevocationId.current = "";
+        setRevocation("confirmed");
+      }
+    } catch {
+      if (pendingRevocationId.current === requestId) setRevocation("failed");
+    }
+  }
+  function retryRevocation() {
+    if (pendingRevocationId.current) void revokeRequest(pendingRevocationId.current);
+  }
   function clearSearch() {
     const activeRequestId = searchRequestId.current;
     searchGeneration.current.invalidate(); searchAbort.current?.abort(); searchAbort.current = null; setBusy(false);
     activeSessionRef.current = ""; searchRequestId.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setError("");
-    if (activeRequestId) void fetch(`/api/public/events/${publicId}/search`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ request_id: activeRequestId }), cache: "no-store" });
+    if (activeRequestId) void revokeRequest(activeRequestId);
   }
   async function loadNotice() {
     setError("");
@@ -70,9 +89,12 @@ export default function Gallery({ publicId }: { publicId: string }) {
     {!notice ? <button className="button button-primary" onClick={loadNotice}>Começar pesquisa</button> : <form onSubmit={search} className="consent-form">
       <p className="consent-notice">{notice}</p><label className="consent-check"><input type="checkbox" checked={consent} onChange={(e) => e.target.checked ? setConsent(true) : clearSearch()} required/>Li o aviso e autorizo esta pesquisa temporária.</label>
       <label className="file-label">Escolha uma selfie<input type="file" name="selfie" accept="image/jpeg,image/png,image/webp,image/gif" required/></label>
-      <button className="button button-primary" disabled={!consent || busy}>{busy ? "A procurar…" : "Encontrar fotografias"}</button>
+      <button className="button button-primary" disabled={!consent || busy || revocation === "pending" || revocation === "failed"}>{busy ? "A procurar…" : "Encontrar fotografias"}</button>
     </form>}
     {busy && <p role="status" aria-live="polite">A procurar as suas fotografias. Aguarde um momento…</p>}
+    {revocation === "pending" && <p role="status" aria-live="polite">A confirmar a retirada do consentimento no servidor…</p>}
+    {revocation === "failed" && <p role="alert" className="state-error">Não foi possível confirmar a retirada. A revogação continua pendente. <button onClick={retryRevocation}>Tentar revogar novamente</button></p>}
+    {revocation === "confirmed" && <p role="status">Pesquisa cancelada e consentimento retirado.</p>}
     {error && <p role="alert" className="state-error">{error}</p>}
     {matches && matches.length === 0 && <p role="status" className="empty-state">Não encontrámos fotografias. Experimente uma selfie com o rosto bem iluminado.</p>}
     {matches && matches.length > 0 && <><p role="status">Encontrámos {matches.length} {matches.length === 1 ? "fotografia" : "fotografias"}. Disponíveis durante 15 minutos.</p><button className="button" onClick={clearSearch}>Limpar pesquisa e retirar consentimento</button><div className="asset-grid">{matches.map((item) => <article className="asset-card" key={item.asset_id}>{urls[item.asset_id] ? <Image className="asset-preview" src={urls[item.asset_id]} alt="Fotografia encontrada na pesquisa" width={640} height={480} unoptimized/> : imageErrors[item.asset_id] ? <div role="alert">Não foi possível carregar esta fotografia. <button onClick={() => loadImage(item.asset_id)}>Tentar novamente</button></div> : <div className="asset-placeholder" role="status">{imageLoading[item.asset_id] ? "A carregar…" : <button onClick={() => loadImage(item.asset_id)}>Carregar fotografia</button>}</div>}<button className="button button-primary" onClick={() => download(item.asset_id)} aria-label={`Descarregar fotografia ${item.asset_id}`}>Descarregar</button></article>)}</div></>}
