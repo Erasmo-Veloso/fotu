@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const steps = [
   ["01", "Crie o evento", "Importe as fotografias e deixe a Fotu organizar o trabalho."],
@@ -11,8 +12,7 @@ export default function Home() {
     <main className="site-shell">
       <nav className="nav" aria-label="Navegação principal">
         <Link className="brand" href="/" aria-label="Fotu, início">
-          <span className="brand-mark" aria-hidden="true">↗</span>
-          <span>fotu</span>
+          <Image className="brand-logo" src="/brand/fotu-logo.svg" alt="Fotu" width={142} height={38} priority />
         </Link>
         <span className="nav-note">Find yourself.</span>
       </nav>
@@ -31,14 +31,14 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="hero-visual" aria-label="Pré-visualização de fotografias organizadas pela Fotu">
-          <div className="photo photo-back" />
-          <div className="photo photo-front">
-            <div className="photo-label">encontrámos<br /><strong>o seu momento</strong></div>
-            <div className="photo-sun" />
-            <div className="photo-person" />
+        <div className="hero-visual" aria-label="Momentos de eventos organizados pela Fotu">
+          <div className="photo-stack">
+            <Image className="photo-card photo-card-back" src="/hero-conference.jpg" alt="Participantes num evento profissional" width={5260} height={3507} />
+            <Image className="photo-card photo-card-middle" src="/hero-graduation.jpg" alt="Família a celebrar uma graduação" width={5192} height={3586} />
+            <Image className="photo-card photo-card-front" src="/hero-wedding.jpg" alt="Casal a celebrar um casamento" width={4000} height={5000} priority />
+            <span className="photo-label">encontrámos<br /><strong>o seu momento</strong></span>
+            <span className="floating-pill">✦ 24 fotografias suas</span>
           </div>
-          <span className="floating-pill">✦ 24 fotografias suas</span>
         </div>
       </section>
 
