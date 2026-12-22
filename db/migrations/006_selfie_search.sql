@@ -4,7 +4,7 @@ CREATE TABLE face_search_sessions (
   event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   consented_at timestamptz NOT NULL,
   consent_notice_version text NOT NULL CHECK (length(consent_notice_version) BETWEEN 1 AND 120),
-  selfie_object_key text,
+  result_status text CHECK (result_status IN ('matches', 'no_results', 'ambiguous')),
   results jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL DEFAULT (now() + interval '15 minutes'),

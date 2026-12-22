@@ -6,6 +6,12 @@ Worker Python responsável pelo processamento assíncrono de fotografias e taref
 
 O worker inclui o provider provisório OpenCV YuNet/SFace, mas não inclui nem descarrega pesos. Os artefactos devem ser fornecidos pelo deployment. A selecção continua condicionada à validação de qualidade, proveniência e privacidade descrita na decisão de modelo.
 
+## Pesquisa por selfie
+
+O modo `FOTU_WORKER_MODE=face-search` inicia o adaptador HTTP privado na porta `8081` (configurável por `FOTU_FACE_SEARCH_HOST` e `FOTU_FACE_SEARCH_PORT`). A API web usa `FOTU_FACE_SEARCH_URL` e partilha `FOTU_FACE_SEARCH_TOKEN`, com pelo menos 32 caracteres. Expor o worker apenas numa rede privada. A API grava o consentimento antes de encaminhar os bytes; a selfie permanece em memória e não é guardada em S3 nem na base de dados. O worker devolve somente estado e identificadores públicos dos assets; nunca devolve embeddings ou pontuações.
+
+As sessões e resultados expiram após 15 minutos. Agendar `POST /api/internal/search/cleanup` com `Authorization: Bearer <SEARCH_CLEANUP_SECRET>` para remover linhas expiradas. `FACE_SEARCH_NOTICE_VERSION` identifica a versão do aviso mostrado no cliente. As imagens dos modelos YuNet/SFace continuam a ser fornecidas pelo deployment via `FOTU_YUNET_MODEL` e `FOTU_SFACE_MODEL`; este repositório não contém pesos.
+
 ## Contrato de efeitos dos jobs
 
 O worker reclama um efeito com a combinação `(job_id, effect_key)` e o token de lease actual. Para efeitos em PostgreSQL, a reclamação, a alteração de dados e a marcação como concluído devem usar a mesma transacção; assim, um rollback deixa a chave disponível para nova tentativa. Para serviços externos, envie sempre uma chave idempotente estável derivada de `job_id` e `effect_key`, marque o efeito concluído após sucesso e liberte a reclamação após falha conhecida. Se o worker cair, uma reclamação pendente fica disponível quando o lease expirar. A renovação do lease do job estende atomicamente a validade das reclamações pendentes associadas ao mesmo token. O serviço externo tem de deduplicar essa chave porque uma operação pode ter sido aceite antes da queda, embora a conclusão não tenha sido registada. Reclamações, conclusões e liberações exigem o lease activo; efeitos concluídos permanecem deduplicados.
