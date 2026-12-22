@@ -24,15 +24,16 @@ export function createLoginHandler(deps: LoginDependencies) {
       const trustedIp = request.headers.get(trustedIpHeader)?.trim();
       if (trustedIp) rateLimitKeys.push(`ip:${trustedIp}`);
     }
-    let aggregateAllowed: boolean;
     let allowed: boolean;
+    let account: Account | null;
     try {
-      aggregateAllowed = await deps.rateLimiter.allowAggregate();
-      if (!aggregateAllowed) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
       allowed = await deps.rateLimiter.allow(rateLimitKeys);
+      account = await deps.findAccount(normalizedEmail);
+      if (!account && !(await deps.rateLimiter.allowAggregate())) {
+        return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
+      }
     }
     catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
-    const account = await deps.findAccount(normalizedEmail);
     const matches = await deps.comparePassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);
     if (!account || !matches) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: allowed ? 401 : 429 });
     await deps.createSession(account.id);

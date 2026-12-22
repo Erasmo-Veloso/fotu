@@ -65,6 +65,25 @@ describe("authentication handlers and protected access", () => {
     assert.deepEqual(await capped.json(), { error: "E-mail ou palavra-passe incorrectos." });
     assert.equal(compared, 2);
   });
+  it("allows a known account after the aggregate unknown-email cap", async () => {
+    const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 20, 1);
+    const account = { id: "known", email: "known@example.test", password_hash: "known-hash" };
+    let compared = 0;
+    let sessionsCreated = 0;
+    const login = createLoginHandler({
+      rateLimiter: limiter,
+      findAccount: async (email) => email === account.email ? account : null,
+      createSession: async () => { sessionsCreated += 1; },
+      comparePassword: async (password, hash) => { compared += 1; return password === "correct" && hash === account.password_hash; },
+    });
+    const request = (email: string, password: string) => new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+    assert.equal((await login(request("missing@example.test", "guess"))).status, 401);
+    assert.equal((await login(request("another-missing@example.test", "guess"))).status, 429);
+    assert.equal(compared, 1);
+    assert.equal((await login(request(account.email, "correct"))).status, 200);
+    assert.equal(compared, 2);
+    assert.equal(sessionsCreated, 1);
+  });
   it("allows valid credentials after the failed-attempt threshold", async () => {
     const account = { id: "known-account", email: "photographer@example.test", password_hash: "known-hash" };
     const limiter = new InMemoryLoginRateLimiter(1, 60_000, () => 1_000);
