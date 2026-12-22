@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import { hashToken, newSessionToken } from "../lib/auth/crypto";
+import { InMemoryLoginRateLimiter } from "../lib/auth/rate-limit";
 import { createLoginHandler, createLogoutHandler, createSessionLookupHandler, DUMMY_PASSWORD_HASH, resolvePhotographerAccess } from "../lib/auth/handlers";
 
 describe("auth primitives", () => {
@@ -23,7 +24,7 @@ describe("auth primitives", () => {
 describe("authentication handlers and protected access", () => {
   it("performs bcrypt comparison against a dummy hash for an unknown email", async () => {
     let comparedHash = "";
-    const login = createLoginHandler({ findAccount: async () => null, createSession: async () => assert.fail("must not create a session"), comparePassword: async (_password, hash) => { comparedHash = hash; return false; } });
+    const login = createLoginHandler({ rateLimiter: { allow: async () => true }, findAccount: async () => null, createSession: async () => assert.fail("must not create a session"), comparePassword: async (_password, hash) => { comparedHash = hash; return false; } });
     const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "missing@example.test", password: "guess" }) }));
     assert.equal(response.status, 401);
     assert.equal(comparedHash, DUMMY_PASSWORD_HASH);
@@ -31,13 +32,34 @@ describe("authentication handlers and protected access", () => {
   it("logs in a valid account and rejects an incorrect password", async () => {
     let createdFor = "";
     const user = { id: "account-1", email: "photo@example.test", password_hash: "stored-hash" };
-    const login = createLoginHandler({ findAccount: async () => user, createSession: async (id) => { createdFor = id; }, comparePassword: async (password, hash) => password === "secret" && hash === user.password_hash });
+    const login = createLoginHandler({ rateLimiter: { allow: async () => true }, findAccount: async () => user, createSession: async (id) => { createdFor = id; }, comparePassword: async (password, hash) => password === "secret" && hash === user.password_hash });
     const denied = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: user.email, password: "wrong" }) }));
     assert.equal(denied.status, 401);
     assert.equal(createdFor, "");
     const allowed = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: user.email, password: "secret" }) }));
     assert.equal(allowed.status, 200);
     assert.equal(createdFor, user.id);
+  });
+
+  it("limits repeated login attempts and blocks before password verification", async () => {
+    let compared = 0;
+    const limiter = new InMemoryLoginRateLimiter(2, 60_000, () => 1_000);
+    const login = createLoginHandler({ rateLimiter: limiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
+    const makeRequest = () => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": "192.0.2.4" }, body: JSON.stringify({ email: "same@example.test", password: "guess" }) });
+    assert.equal((await login(makeRequest())).status, 401);
+    assert.equal((await login(makeRequest())).status, 401);
+    const limited = await login(makeRequest());
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await limited.json(), { error: "E-mail ou palavra-passe incorrectos." });
+    assert.equal(compared, 2);
+  });
+  it("resets local attempt counts after the window", async () => {
+    let now = 0;
+    const limiter = new InMemoryLoginRateLimiter(1, 100, () => now);
+    assert.equal(await limiter.allow("key"), true);
+    assert.equal(await limiter.allow("key"), false);
+    now = 100;
+    assert.equal(await limiter.allow("key"), true);
   });
   it("logs out by deleting the current session", async () => {
     let deleted = false;

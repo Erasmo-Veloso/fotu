@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import type { LoginRateLimiter } from "./rate-limit";
 
 // A valid bcrypt hash keeps the password verification work comparable for unknown emails.
 export const DUMMY_PASSWORD_HASH = "$2b$12$aUSr/7Yeu7N9ceAgnGtDgOTeBeu7ft7uEFFNihnnfIUKTa49Ie8ca";
@@ -7,6 +8,7 @@ type LoginDependencies = {
   findAccount(email: string): Promise<Account | null>;
   createSession(accountId: string): Promise<void>;
   comparePassword(password: string, hash: string): Promise<boolean>;
+  rateLimiter: LoginRateLimiter;
 };
 
 export function createLoginHandler(deps: LoginDependencies) {
@@ -15,7 +17,13 @@ export function createLoginHandler(deps: LoginDependencies) {
     try { body = await request.json(); } catch { return Response.json({ error: "Credenciais inválidas." }, { status: 400 }); }
     const { email, password } = (body ?? {}) as { email?: unknown; password?: unknown };
     if (typeof email !== "string" || typeof password !== "string" || password.length > 1024) return Response.json({ error: "Credenciais inválidas." }, { status: 400 });
-    const account = await deps.findAccount(email.trim());
+    const normalizedEmail = email.trim().toLowerCase();
+    const clientIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+    let allowed: boolean;
+    try { allowed = await deps.rateLimiter.allow(`${normalizedEmail}:${clientIp}`); }
+    catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
+    if (!allowed) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
+    const account = await deps.findAccount(normalizedEmail);
     const matches = await deps.comparePassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);
     if (!account || !matches) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 401 });
     await deps.createSession(account.id);

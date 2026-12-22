@@ -77,3 +77,5 @@ O GitHub Actions executa estas verificações em cada pull request para `main` e
 ### Contas de fotógrafos
 
 A autenticação usa PostgreSQL. Aplique as migrações em `db/migrations` antes de iniciar a aplicação. O registo público está desactivado; crie a conta inicial numa operação administrativa, guardando apenas um hash bcrypt com custo 12 em `accounts.password_hash`. As sessões guardam somente o SHA-256 do token aleatório; o token é enviado num cookie `httpOnly`, `SameSite=Lax` e `Secure` em produção. A área protegida fica em `/photographer`.
+
+Login is limited to five attempts per 15-minute window per email/IP pair. When `REDIS_URL` is set, the counter is atomic and shared through Redis. Without Redis, local development and tests use a process-local memory counter; configure Redis for deployments with multiple web processes. Redis limiter failures reject login temporarily rather than bypassing throttling.
