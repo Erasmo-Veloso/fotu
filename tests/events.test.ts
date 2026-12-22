@@ -61,4 +61,18 @@ describe("event handlers", () => {
     assert.equal(valid.status, 200);
     assert.equal((await valid.json()).event.starts_at, "2026-06-10T11:00:00.000Z");
   });
+  it("maps an atomic date-range rejection after a concurrent change to 400", async () => {
+    const { store } = fixture();
+    const collection = createEventCollectionHandlers(async () => ({ id: "a" }), store);
+    const created = await collection.POST(request({ title: "Racing", starts_at: "2026-06-10T10:00:00Z", ends_at: "2026-06-10T12:00:00Z" }));
+    const id = (await created.json()).event.public_id;
+    const racingStore: EventStore = {
+      ...store,
+      async update() { return null; },
+    };
+    const item = createEventItemHandlers(async () => ({ id: "a" }), racingStore);
+    const response = await item.PATCH(new Request("http://localhost", { method: "PATCH", body: JSON.stringify({ starts_at: "2026-06-10T11:00:00Z" }) }), id);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "Intervalo de datas inválido." });
+  });
 });

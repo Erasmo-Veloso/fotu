@@ -50,7 +50,11 @@ export function createEventItemHandlers(getAccount: () => Promise<{ id: string }
       const startsAt = input.starts_at === undefined ? current.starts_at : input.starts_at;
       const endsAt = input.ends_at === undefined ? current.ends_at : input.ends_at;
       if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) return json({ error: "Intervalo de datas inválido." }, 400);
-      const event = await store.update(account.id, publicId, input); return event ? json({ event }) : json({ error: "Evento não encontrado." }, 404);
+      const event = await store.update(account.id, publicId, input);
+      if (event) return json({ event });
+      return await store.find(account.id, publicId)
+        ? json({ error: "Intervalo de datas inválido." }, 400)
+        : json({ error: "Evento não encontrado." }, 404);
     },
   };
 }
