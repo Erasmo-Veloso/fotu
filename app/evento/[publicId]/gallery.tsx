@@ -14,6 +14,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
   const activeSessionRef = useRef("");
   const searchGeneration = useRef(new RequestGeneration());
   const searchAbort = useRef<AbortController | null>(null);
+  const searchRequestId = useRef("");
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const [imageLoading, setImageLoading] = useState<Record<string, boolean>>({});
@@ -30,10 +31,10 @@ export default function Gallery({ publicId }: { publicId: string }) {
     finally { setImageLoading((state) => ({ ...state, [assetId]: false })); }
   }
   function clearSearch() {
-    const activeSession = session;
+    const activeRequestId = searchRequestId.current;
     searchGeneration.current.invalidate(); searchAbort.current?.abort(); searchAbort.current = null; setBusy(false);
-    activeSessionRef.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setError("");
-    if (activeSession) void fetch(`/api/public/events/${publicId}/search`, { method: "DELETE", headers: { Authorization: `Bearer ${activeSession}` }, cache: "no-store" });
+    activeSessionRef.current = ""; searchRequestId.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setError("");
+    if (activeRequestId) void fetch(`/api/public/events/${publicId}/search`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ request_id: activeRequestId }), cache: "no-store" });
   }
   async function loadNotice() {
     setError("");
@@ -44,9 +45,10 @@ export default function Gallery({ publicId }: { publicId: string }) {
     event.preventDefault(); searchAbort.current?.abort();
     const generation = searchGeneration.current.begin();
     const controller = new AbortController(); searchAbort.current = controller;
+    const requestId = crypto.randomUUID(); searchRequestId.current = requestId;
     setBusy(true); setError(""); setMatches(null);
     try {
-      const form = new FormData(event.currentTarget); form.set("consent", "true"); form.set("consent_version", "selfie-search-v1");
+      const form = new FormData(event.currentTarget); form.set("consent", "true"); form.set("consent_version", "selfie-search-v1"); form.set("request_id", requestId);
       setMatches(null); setSession(""); setUrls({});
       const response = await fetch(`/api/public/events/${publicId}/search`, { method: "POST", body: form, cache: "no-store", signal: controller.signal });
       const body = await response.json();

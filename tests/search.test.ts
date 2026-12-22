@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
+import { readFileSync } from "node:fs";
 import { createPublicSearchHandlers, createSearchCleanupHandler, MAX_SELFIE_BYTES, SEARCH_NOTICE, SEARCH_NOTICE_VERSION, type FaceSearchProvider, type PublicSearchResult, type PublicSearchStore } from "../lib/search/handlers";
 
 const assetId = "123e4567-e89b-42d3-a456-426614174000";
 function fixture(initial: PublicSearchResult = { status: "matches", results: [{ asset_id: assetId }] }) {
-  const sessions = new Map<string, { event: string; result: PublicSearchResult | null; consentVersion: string }>();
+  const sessions = new Map<string, { event: string; result: PublicSearchResult | null; consentVersion: string; requestId: string; cancelled: boolean }>();
+  const cancelled = new Set<string>();
   let expired = false;
   const store: PublicSearchStore = {
     async event(id) { return id === "event-public" ? { id: "event-internal", threshold: 0.72 } : null; },
-    async createSession(event, notice) { const id = "session-1"; sessions.set(id, { event, result: null, consentVersion: notice }); return { id }; },
-    async finishSession(id, event, result) { const session = sessions.get(id); if (!session || session.event !== event) return false; session.result = result; return true; },
+    async createSession(event, notice, requestId) { if (cancelled.has(`${event}:${requestId}`)) return null; const id = "session-1"; sessions.set(id, { event, result: null, consentVersion: notice, requestId, cancelled: false }); return { id }; },
+    async finishSession(id, event, result) { const session = sessions.get(id); if (!session || session.event !== event || session.cancelled) return false; session.result = result; return true; },
     async readSession(id, event) { const session = sessions.get(id); return !expired && session?.event === event ? session.result : null; },
     async deleteSession(id, event) { const session = sessions.get(id); return session?.event === event ? sessions.delete(id) : false; },
+    async cancelRequest(publicId, requestId) { const eventId = publicId === "event-public" ? "event-internal" : "missing"; cancelled.add(`${eventId}:${requestId}`); for (const session of sessions.values()) if (session.event === eventId && session.requestId === requestId) { session.cancelled = true; session.result = null; } },
   };
   let calls = 0;
   const provider: FaceSearchProvider = { async search(event, selfie, threshold) { calls++; assert.equal(event, "event-internal"); assert.equal(threshold, 0.72); assert.ok(selfie.byteLength > 0); return initial; } };
@@ -23,6 +26,7 @@ async function request(consent: string | null = "true", version: string = SEARCH
   const form = new FormData();
   if (consent !== null) form.set("consent", consent);
   form.set("consent_version", version);
+  form.set("request_id", "123e4567-e89b-42d3-a456-426614174099");
   form.set("selfie", new File([jpeg], "selfie.jpg", { type: "image/jpeg" }));
   return new Request("https://fotu.test", { method: "POST", body: form });
 }
@@ -60,6 +64,7 @@ test("rate limits by client and event before reading a selfie", async () => {
   const limited = createPublicSearchHandlers({
     event: async () => ({ id: "event-internal", threshold: 0.72 }), createSession: async () => null,
     finishSession: async () => false, readSession: async () => null, deleteSession: async () => false,
+    cancelRequest: async () => {},
   }, { search: async () => ({ status: "no_results", results: [] }) }, SEARCH_NOTICE_VERSION, { async allow(keys) { attempts++; assert.match(keys.join(" "), /client:local/); assert.match(keys.join(" "), /event-public/); return false; } });
   assert.equal((await limited.POST(await request(), "event-public")).status, 429);
   assert.equal(attempts, 1);
@@ -77,6 +82,35 @@ test("isolates public event tokens and exposes no embeddings or biometric metada
   assert.doesNotMatch(body, /embedding|score|vector|face_index|provider/i);
   assert.equal((await f.handlers.DELETE(new Request("https://fotu.test"), "event-public", "session-1")).status, 200);
   assert.equal((await f.handlers.GET(new Request("https://fotu.test"), "event-public", "session-1")).status, 404);
+});
+
+test("withdrawal after session creation revokes the pending session before the provider responds", async () => {
+  const sessions = new Map<string, { cancelled: boolean; result: PublicSearchResult | null }>();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const store: PublicSearchStore = {
+    event: async () => ({ id: "event-internal", threshold: .7 }),
+    async createSession() { sessions.set("session-pending", { cancelled: false, result: null }); return { id: "session-pending" }; },
+    async finishSession(id, _eventId, result) { const session = sessions.get(id); if (!session || session.cancelled) return false; session.result = result; return true; },
+    async readSession(id) { return sessions.get(id)?.result ?? null; },
+    async deleteSession(id) { return sessions.delete(id); },
+    async cancelRequest(_event, requestId) { assert.equal(requestId, "123e4567-e89b-42d3-a456-426614174099"); const pending = sessions.get("session-pending"); if (pending) { pending.cancelled = true; pending.result = null; } },
+  };
+  const handlers = createPublicSearchHandlers(store, { async search() { await gate; return { status: "matches", results: [{ asset_id: assetId }] }; } }, SEARCH_NOTICE_VERSION, { async allow() { return true; } });
+  const pendingSearch = handlers.POST(await request(), "event-public");
+  while (!sessions.has("session-pending")) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal((await handlers.CANCEL(new Request("https://fotu.test", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ request_id: "123e4567-e89b-42d3-a456-426614174099" }) }), "event-public")).status, 202);
+  release();
+  assert.equal((await pendingSearch).status, 409);
+  assert.equal(sessions.has("session-pending"), false);
+});
+
+test("cancelled transient sessions and request tombstones are included in cleanup", () => {
+  const migration = readFileSync(new URL("../db/migrations/007_search_request_cancellation.sql", import.meta.url), "utf8");
+  const store = readFileSync(new URL("../lib/search/store.ts", import.meta.url), "utf8");
+  assert.match(migration, /cancelled_at timestamptz/);
+  assert.match(store, /DELETE FROM face_search_sessions WHERE expires_at <= now\(\) OR cancelled_at IS NOT NULL/);
+  assert.match(store, /DELETE FROM face_search_cancellations WHERE expires_at <= now\(\)/);
 });
 
 test("expired search sessions cannot be read and can be deleted", async () => {
@@ -128,18 +162,21 @@ test("validates image bytes and removes the session if worker fails", async () =
   const bad = new FormData();
   bad.set("consent", "true");
   bad.set("consent_version", SEARCH_NOTICE_VERSION);
+  bad.set("request_id", "123e4567-e89b-42d3-a456-426614174099");
   bad.set("selfie", new File([new Uint8Array([1, 2, 3])], "x.jpg", { type: "image/jpeg" }));
   assert.equal((await f.handlers.POST(new Request("https://fotu.test", { method: "POST", body: bad }), "event-public")).status, 422);
   const hugeImage = await sharp({ create: { width: 9000, height: 1, channels: 3, background: "red" } }).jpeg().toBuffer();
   const hugeForm = new FormData();
   hugeForm.set("consent", "true");
   hugeForm.set("consent_version", SEARCH_NOTICE_VERSION);
+  hugeForm.set("request_id", "123e4567-e89b-42d3-a456-426614174099");
   hugeForm.set("selfie", new File([hugeImage], "large.jpg", { type: "image/jpeg" }));
   assert.equal((await f.handlers.POST(new Request("https://fotu.test", { method: "POST", body: hugeForm }), "event-public")).status, 422);
   const failing = createPublicSearchHandlers({
     event: async () => ({ id: "event-internal", threshold: 0.7 }),
     createSession: async () => ({ id: "temporary" }), finishSession: async () => false,
     readSession: async () => null, deleteSession: async () => true,
+    cancelRequest: async () => {},
   }, { search: async () => { throw new Error("offline"); } }, SEARCH_NOTICE_VERSION, { async allow() { return true; } });
   assert.equal((await failing.POST(await request(), "event-public")).status, 503);
 });
@@ -150,6 +187,7 @@ test("deletes the consent session and discards results when authorization is rev
     event: async () => ({ id: "event-internal", threshold: 0.7 }), createSession: async () => ({ id: "race-session" }),
     finishSession: async () => false, readSession: async () => null,
     deleteSession: async () => { deleted = true; return true; },
+    cancelRequest: async () => {},
   };
   const handlers = createPublicSearchHandlers(store, { search: async () => ({ status: "matches", results: [{ asset_id: assetId }] }) }, SEARCH_NOTICE_VERSION, { async allow() { return true; } });
   const response = await handlers.POST(await request(), "event-public");

@@ -10,7 +10,8 @@ export type SearchMatch = { asset_id: string };
 export type PublicSearchResult = { status: "matches" | "no_results" | "ambiguous"; results: SearchMatch[] };
 export type PublicSearchStore = {
   event(publicId: string): Promise<{ id: string; threshold: number } | null>;
-  createSession(eventId: string, noticeVersion: string): Promise<{ id: string } | null>;
+  createSession(eventId: string, noticeVersion: string, requestId: string): Promise<{ id: string } | null>;
+  cancelRequest(publicId: string, requestId: string): Promise<void>;
   finishSession(sessionId: string, eventId: string, result: PublicSearchResult): Promise<boolean>;
   readSession(sessionId: string, eventId: string): Promise<PublicSearchResult | null>;
   deleteSession(sessionId: string, eventId: string): Promise<boolean>;
@@ -98,6 +99,8 @@ export function createPublicSearchHandlers(store: PublicSearchStore, provider: F
         form = parsed;
       } catch { return json({ error: "Pedido inválido." }, 400); }
       if (form.get("consent") !== "true" || form.get("consent_version") !== noticeVersion) return json({ error: "Consentimento explícito e aviso actualizado obrigatórios." }, 400);
+      const requestId = form.get("request_id");
+      if (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return json({ error: "Pedido de pesquisa inválido." }, 400);
       const file = form.get("selfie");
       if (!(file instanceof File) || file.size < 1 || file.size > MAX_SELFIE_BYTES) return json({ error: "Selfie inválida." }, 400);
       const selfie = new Uint8Array(await file.arrayBuffer());
@@ -106,7 +109,7 @@ export function createPublicSearchHandlers(store: PublicSearchStore, provider: F
         const event = await store.event(publicId);
         if (!event) return json({ error: "Evento não encontrado." }, 404);
         // Persist consent before any biometric provider receives the selfie.
-        const session = await store.createSession(event.id, noticeVersion);
+        const session = await store.createSession(event.id, noticeVersion, requestId);
         if (!session) return json({ error: "Pesquisa facial indisponível." }, 409);
         let result: PublicSearchResult;
         try {
@@ -136,6 +139,14 @@ export function createPublicSearchHandlers(store: PublicSearchStore, provider: F
       if (!event) return json({ error: "Evento não encontrado." }, 404);
       const deleted = await store.deleteSession(sessionId, event.id);
       return deleted ? json({ deleted: true }) : json({ error: "Sessão expirada ou inexistente." }, 404);
+    },
+    CANCEL: async (request: Request, publicId: string) => {
+      let body: unknown;
+      try { body = await request.json(); } catch { return json({ error: "Pedido inválido." }, 400); }
+      const requestId = body && typeof body === "object" ? (body as Record<string, unknown>).request_id : null;
+      if (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return json({ error: "Pedido inválido." }, 400);
+      await store.cancelRequest(publicId, requestId);
+      return json({ cancelled: true }, 202);
     },
   };
 }
