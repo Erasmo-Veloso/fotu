@@ -51,6 +51,7 @@ class PostgresJobQueue:
         self.pool = pool
         self.lease_seconds = lease_seconds
 
+
     def claim(self, purpose: str) -> FaceIndexJob | None:
         with self.pool.connection() as conn:
             row = conn.execute(
@@ -243,6 +244,28 @@ class _IndexTransactionContext:
                    ON CONFLICT (group_id, asset_id) DO NOTHING""",
                 (event_id, asset_id, event_id, group_id),
             )
+
+
+class PostgresSearchStore:
+    """Reads only embeddings belonging to the requested enabled event."""
+
+    def __init__(self, pool: Any):
+        self.pool = pool
+
+    def event_embeddings(self, event_id: str) -> Sequence[tuple[str, tuple[float, ...]]]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                """SELECT a.public_id, f.embedding
+                   FROM events e
+                   JOIN face_embeddings f ON f.event_id = e.id
+                   JOIN assets a ON a.event_id = e.id AND a.id = f.asset_id
+                   WHERE e.id = %s AND e.status = 'published'
+                     AND e.face_indexing_enabled = true
+                     AND e.face_biometric_processing_authorized = true
+                     AND a.status = 'uploaded'""",
+                (event_id,),
+            ).fetchall()
+        return tuple((str(row[0]), tuple(float(v) for v in row[1])) for row in rows)
 
 
 def configured_adapters(config: WorkerConfig) -> tuple[PostgresJobQueue, PostgresIndexStore, Any]:

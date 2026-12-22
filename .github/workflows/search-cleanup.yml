@@ -1,0 +1,25 @@
+name: Search session cleanup
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete expired selfie search sessions
+        env:
+          APP_ORIGIN: ${{ secrets.APP_ORIGIN }}
+          SEARCH_CLEANUP_SECRET: ${{ secrets.SEARCH_CLEANUP_SECRET }}
+        run: |
+          test -n "$APP_ORIGIN"
+          test -n "$SEARCH_CLEANUP_SECRET"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 \
+            --request POST \
+            --header "Authorization: Bearer $SEARCH_CLEANUP_SECRET" \
+            "$APP_ORIGIN/api/internal/search/cleanup"
