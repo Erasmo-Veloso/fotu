@@ -62,6 +62,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
   }
   async function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); searchAbort.current?.abort();
+    setRevocation("idle");
     const generation = searchGeneration.current.begin();
     const controller = new AbortController(); searchAbort.current = controller;
     const requestId = crypto.randomUUID(); searchRequestId.current = requestId;
