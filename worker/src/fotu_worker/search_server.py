@@ -6,11 +6,63 @@ import base64
 import hmac
 import json
 import os
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .faces import FaceProvider
 from .search import search_event
+
+DEFAULT_MAX_CONCURRENCY = 2
+MAX_CONCURRENCY_LIMIT = 16
+
+
+def configured_max_concurrency(value: str | None = None) -> int:
+    raw = value if value is not None else os.getenv("FOTU_FACE_SEARCH_MAX_CONCURRENCY")
+    if raw is None:
+        return DEFAULT_MAX_CONCURRENCY
+    try:
+        limit = int(raw)
+    except ValueError as exc:
+        message = "FOTU_FACE_SEARCH_MAX_CONCURRENCY must be an integer from 1 to 16"
+        raise RuntimeError(message) from exc
+    if not 1 <= limit <= MAX_CONCURRENCY_LIMIT:
+        raise RuntimeError("FOTU_FACE_SEARCH_MAX_CONCURRENCY must be an integer from 1 to 16")
+    return limit
+
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """Admit a fixed number of request threads and reject overload immediately."""
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, max_concurrency: int):
+        if not 1 <= max_concurrency <= MAX_CONCURRENCY_LIMIT:
+            raise ValueError(f"max_concurrency must be from 1 to {MAX_CONCURRENCY_LIMIT}")
+        self._request_slots = threading.BoundedSemaphore(max_concurrency)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._request_slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Retry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                )
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._request_slots.release()
 
 
 def make_handler(provider: FaceProvider, store: Any, token: str):
@@ -63,5 +115,9 @@ def serve(provider: FaceProvider, store: Any) -> None:
         os.getenv("FOTU_FACE_SEARCH_HOST", "0.0.0.0"),
         int(os.getenv("FOTU_FACE_SEARCH_PORT", "8081")),
     )
-    server = ThreadingHTTPServer(address, make_handler(provider, store, token))
+    server = BoundedThreadingHTTPServer(
+        address,
+        make_handler(provider, store, token),
+        configured_max_concurrency(),
+    )
     server.serve_forever()
