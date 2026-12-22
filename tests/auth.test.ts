@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import bcrypt from "bcryptjs";
+import { hashPassword, isPasswordWithinLimit, MAX_PASSWORD_BYTES, verifyPassword } from "../lib/auth/password";
 import { hashToken, newSessionToken } from "../lib/auth/crypto";
 import { createLoginRateLimiter, InMemoryLoginRateLimiter } from "../lib/auth/rate-limit";
 import { createLoginHandler, createLogoutHandler, createSessionLookupHandler, DUMMY_PASSWORD_HASH, resolvePhotographerAccess } from "../lib/auth/handlers";
@@ -8,10 +8,20 @@ import { createLoginHandler, createLogoutHandler, createSessionLookupHandler, DU
 describe("auth primitives", () => {
   it("stores password hashes that verify without retaining the password", async () => {
     const password = "correct horse battery staple";
-    const hash = await bcrypt.hash(password, 12);
+    const hash = await hashPassword(password);
     assert.notEqual(hash, password);
-    assert.equal(await bcrypt.compare(password, hash), true);
-    assert.equal(await bcrypt.compare("wrong", hash), false);
+    assert.equal(await verifyPassword(password, hash), true);
+    assert.equal(await verifyPassword("wrong", hash), false);
+  });
+  it("enforces the bcrypt byte limit for ASCII and multibyte passwords", async () => {
+    assert.equal(isPasswordWithinLimit("a".repeat(MAX_PASSWORD_BYTES)), true);
+    assert.equal(isPasswordWithinLimit("a".repeat(MAX_PASSWORD_BYTES + 1)), false);
+    assert.equal(isPasswordWithinLimit("é".repeat(36)), true);
+    assert.equal(isPasswordWithinLimit("é".repeat(37)), false);
+    assert.equal(isPasswordWithinLimit("😀".repeat(18)), true);
+    assert.equal(isPasswordWithinLimit("😀".repeat(19)), false);
+    await assert.rejects(hashPassword("a".repeat(73)), /72-byte UTF-8 limit/);
+    await assert.rejects(hashPassword("é".repeat(37)), /72-byte UTF-8 limit/);
   });
   it("creates opaque tokens and only persists their deterministic digest", () => {
     const token = newSessionToken();
@@ -41,6 +51,16 @@ describe("authentication handlers and protected access", () => {
     assert.equal(createdFor, user.id);
   });
 
+  it("rejects over-limit login passwords before throttling or bcrypt", async () => {
+    let compared = 0;
+    const login = createLoginHandler({ rateLimiter: { allow: async () => true, allowAggregate: async () => true }, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
+    for (const password of ["a".repeat(73), "é".repeat(37)]) {
+      const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "person@example.test", password }) }));
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: "Credenciais inválidas." });
+    }
+    assert.equal(compared, 0);
+  });
   it("limits repeated failed login attempts while preserving generic responses", async () => {
     let compared = 0;
     const limiter = new InMemoryLoginRateLimiter(2, 60_000, () => 1_000);

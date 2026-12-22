@@ -1,5 +1,5 @@
-import bcrypt from "bcryptjs";
 import { getLoginRateLimiter } from "@/lib/auth/rate-limit";
+import { verifyPassword } from "@/lib/auth/password";
 import { createLoginHandler } from "@/lib/auth/handlers";
 import { createSession } from "@/lib/auth/session";
 import { pool } from "@/lib/auth/store";
@@ -10,6 +10,6 @@ export const POST = createLoginHandler({
     return result.rows[0] ?? null;
   },
   createSession,
-  comparePassword: bcrypt.compare,
+  comparePassword: verifyPassword,
   rateLimiter: getLoginRateLimiter(),
 });

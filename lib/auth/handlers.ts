@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import type { LoginRateLimiter } from "./rate-limit";
+import { isPasswordWithinLimit } from "./password";
 
 // A valid bcrypt hash keeps the password verification work comparable for unknown emails.
 export const DUMMY_PASSWORD_HASH = "$2b$12$aUSr/7Yeu7N9ceAgnGtDgOTeBeu7ft7uEFFNihnnfIUKTa49Ie8ca";
@@ -18,7 +19,7 @@ export function createLoginHandler(deps: LoginDependencies) {
     let body: unknown;
     try { body = await request.json(); } catch { return Response.json({ error: "Credenciais inválidas." }, { status: 400 }); }
     const { email, password } = (body ?? {}) as { email?: unknown; password?: unknown };
-    if (typeof email !== "string" || typeof password !== "string" || password.length > 1024) return Response.json({ error: "Credenciais inválidas." }, { status: 400 });
+    if (typeof email !== "string" || typeof password !== "string" || !isPasswordWithinLimit(password)) return Response.json({ error: "Credenciais inválidas." }, { status: 400 });
     const normalizedEmail = email.trim().toLowerCase();
     const isProduction = deps.isProduction ?? process.env.NODE_ENV === "production";
     const trustedIpHeader = (deps.trustedClientIpHeader ?? process.env.FOTU_TRUSTED_CLIENT_IP_HEADER)?.toLowerCase();
