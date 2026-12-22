@@ -73,3 +73,9 @@ uv run --locked --directory worker pytest
 ```
 
 O GitHub Actions executa estas verificações em cada pull request para `main` e em cada push para `main`. O job instala as dependências JavaScript com `npm ci` e sincroniza o worker com `uv.lock`; `--locked` faz o comando falhar se o lockfile estiver desactualizado. Não são necessários serviços ou segredos externos.
+
+### Contas de fotógrafos
+
+A autenticação usa PostgreSQL. Aplique as migrações em `db/migrations` antes de iniciar a aplicação. O registo público está desactivado; crie a conta inicial numa operação administrativa, criando o hash com `hashPassword` em `lib/auth/password.ts` e guardando apenas esse hash em `accounts.password_hash`. As palavras-passe têm o limite de 72 bytes UTF-8 do bcrypt, aplicado igualmente na criação e no login. As sessões guardam somente o SHA-256 do token aleatório; o token é enviado num cookie `httpOnly`, `SameSite=Lax` e `Secure` em produção. A área protegida fica em `/photographer`.
+
+Login is limited to five attempts per 15-minute window per trusted-client/email pair and 1,000 attempts per 15-minute window per client. Both limits are checked before account lookup and bcrypt; an exhausted pair is blocked with the same generic response, including for valid credentials. In production, set `FOTU_TRUSTED_CLIENT_IP_HEADER=x-real-ip` only when a trusted reverse proxy overwrites that header, and configure `REDIS_URL`; missing proxy configuration or Redis availability fails closed with a temporary service error. The per-client cap returns the same generic rate-limit response for every email from that client. Without Redis in local development and tests, a process-local fallback uses a bounded aggregate bucket and a map capped at 10,000 active keys; new keys are denied when full until expired entries are pruned. Client-supplied forwarding headers are ignored unless the trusted header is configured.
