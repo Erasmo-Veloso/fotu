@@ -62,7 +62,7 @@ class PostgresJobQueue:
                        lease_token = NULL, lease_expires_at = NULL,
                        completed_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
                        last_error = 'Worker lease expired', updated_at = now()
-                     WHERE status = 'running' AND lease_expires_at <= now()
+                     WHERE status = 'running' AND purpose = %s AND lease_expires_at <= now()
                      RETURNING id
                    ), candidate AS (
                      SELECT id FROM processing_jobs
@@ -75,7 +75,7 @@ class PostgresJobQueue:
                      lease_expires_at = now() + (%s * interval '1 second'), updated_at = now()
                    FROM candidate c WHERE j.id = c.id
                    RETURNING j.id, j.lease_token, j.event_id, j.asset_id""",
-                (purpose, self.lease_seconds),
+                (purpose, purpose, self.lease_seconds),
             ).fetchone()
             if row is None:
                 return None

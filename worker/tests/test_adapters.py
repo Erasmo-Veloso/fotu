@@ -43,6 +43,7 @@ def test_postgres_queue_claim_and_finish_use_fencing_contract():
     assert queue.claim("face_index") == FaceIndexJob("job", "lease", "event", "asset")
     assert "FOR UPDATE SKIP LOCKED" in conn.calls[0][0]
     assert "lease_expires_at <= now()" in conn.calls[0][0]
+    assert conn.calls[0][1] == ("face_index", "face_index", 45)
     assert queue.finish("job", "lease", "success")
     assert "lease_token = %s" in conn.calls[1][0]
     assert not queue.finish("job", "stale-lease", "success")
