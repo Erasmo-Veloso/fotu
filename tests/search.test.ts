@@ -113,6 +113,14 @@ test("cancelled transient sessions and request tombstones are included in cleanu
   assert.match(store, /DELETE FROM face_search_cancellations WHERE expires_at <= now\(\)/);
 });
 
+test("session creation and withdrawal serialize on the same event/request lock", () => {
+  const store = readFileSync(new URL("../lib/search/store.ts", import.meta.url), "utf8");
+  const lockSql = "SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))";
+  assert.equal(store.split(lockSql).length - 1, 2);
+  assert.match(store, /BEGIN[\s\S]*?pg_advisory_xact_lock[\s\S]*?NOT EXISTS \(SELECT 1 FROM face_search_cancellations/);
+  assert.match(store, /BEGIN[\s\S]*?pg_advisory_xact_lock[\s\S]*?INSERT INTO face_search_cancellations[\s\S]*?UPDATE face_search_sessions SET cancelled_at/);
+});
+
 test("expired search sessions cannot be read and can be deleted", async () => {
   const f = fixture();
   await f.handlers.POST(await request(), "event-public");

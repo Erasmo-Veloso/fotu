@@ -10,12 +10,26 @@ export const publicSearchStore: PublicSearchStore = {
     return event ? { id: event.id as string, threshold: Number(event.face_search_threshold) } : null;
   },
   async createSession(eventId, noticeVersion, requestId) {
-    const result = await pool.query(`INSERT INTO face_search_sessions(event_id, request_id, consented_at, consent_notice_version)
-      SELECT e.id, $4, now(), $2 FROM events e WHERE e.id = $1 AND e.status = 'published'
-        AND e.face_indexing_enabled = true AND e.face_biometric_processing_authorized = true AND $2 = $3
-        AND NOT EXISTS (SELECT 1 FROM face_search_cancellations c WHERE c.event_id = e.id AND c.request_id = $4)
-      RETURNING id`, [eventId, noticeVersion, SEARCH_NOTICE_VERSION, requestId]);
-    return (result.rows[0] as { id: string } | undefined) ?? null;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [eventId, requestId]);
+      const result = await client.query(`INSERT INTO face_search_sessions(event_id, request_id, consented_at, consent_notice_version)
+        SELECT e.id, $4, now(), $2 FROM events e WHERE e.id = $1 AND e.status = 'published'
+          AND e.face_indexing_enabled = true AND e.face_biometric_processing_authorized = true AND $2 = $3
+          AND NOT EXISTS (SELECT 1 FROM face_search_cancellations c WHERE c.event_id = e.id AND c.request_id = $4)
+        RETURNING id`, [eventId, noticeVersion, SEARCH_NOTICE_VERSION, requestId]);
+      const session = result.rows[0] as { id: string } | undefined;
+      if (session) {
+        const stillValid = await client.query(`SELECT 1 FROM face_search_sessions s WHERE s.id = $1 AND s.event_id = $2
+          AND s.request_id = $3 AND s.cancelled_at IS NULL AND NOT EXISTS (
+            SELECT 1 FROM face_search_cancellations c WHERE c.event_id = s.event_id AND c.request_id = s.request_id)`, [session.id, eventId, requestId]);
+        if (!stillValid.rows[0]) { await client.query("ROLLBACK"); return null; }
+      }
+      await client.query("COMMIT");
+      return session ?? null;
+    } catch (error) { await client.query("ROLLBACK"); throw error; }
+    finally { client.release(); }
   },
   async finishSession(sessionId, eventId, result: PublicSearchResult) {
     const client = await pool.connect();
@@ -55,11 +69,26 @@ export const publicSearchStore: PublicSearchStore = {
     return row.rowCount === 1;
   },
   async cancelRequest(publicId, requestId) {
-    await pool.query(`INSERT INTO face_search_cancellations(event_id, request_id, expires_at)
-      SELECT id, $2, now() + interval '15 minutes' FROM events WHERE public_id = $1
-      ON CONFLICT (event_id, request_id) DO UPDATE SET expires_at = GREATEST(face_search_cancellations.expires_at, EXCLUDED.expires_at)`, [publicId, requestId]);
-    await pool.query(`UPDATE face_search_sessions s SET cancelled_at = now(), results = NULL, result_status = NULL
-      FROM events e WHERE s.event_id = e.id AND e.public_id = $1 AND s.request_id = $2`, [publicId, requestId]);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const event = await client.query("SELECT id FROM events WHERE public_id = $1", [publicId]);
+      const eventId = event.rows[0]?.id as string | undefined;
+      if (!eventId) { await client.query("COMMIT"); return; }
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [eventId, requestId]);
+      await client.query(`INSERT INTO face_search_cancellations(event_id, request_id, expires_at)
+        VALUES ($1, $2, now() + interval '15 minutes')
+        ON CONFLICT (event_id, request_id) DO UPDATE SET expires_at = GREATEST(face_search_cancellations.expires_at, EXCLUDED.expires_at)`, [eventId, requestId]);
+      await client.query(`UPDATE face_search_sessions SET cancelled_at = now(), results = NULL, result_status = NULL
+        WHERE event_id = $1 AND request_id = $2`, [eventId, requestId]);
+      const revoked = await client.query(`SELECT 1 FROM face_search_cancellations c LEFT JOIN face_search_sessions s
+        ON s.event_id = c.event_id AND s.request_id = c.request_id
+        WHERE c.event_id = $1 AND c.request_id = $2
+          AND (s.id IS NULL OR (s.cancelled_at IS NOT NULL AND s.results IS NULL))`, [eventId, requestId]);
+      if (!revoked.rows[0]) { await client.query("ROLLBACK"); throw new Error("Search cancellation did not revoke its session"); }
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; }
+    finally { client.release(); }
   },
 };
 
