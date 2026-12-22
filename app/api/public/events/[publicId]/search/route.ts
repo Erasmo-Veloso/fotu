@@ -25,3 +25,6 @@ export async function GET() { return handlers.NOTICE(); }
 export async function POST(request: Request, context: Context) {
   return handlers.POST(request, (await context.params).publicId);
 }
+export async function DELETE(request: Request, context: Context) {
+  return handlers.CANCEL(request, (await context.params).publicId);
+}
