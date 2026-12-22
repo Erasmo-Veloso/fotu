@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import { hashToken, newSessionToken } from "../lib/auth/crypto";
-import { InMemoryLoginRateLimiter } from "../lib/auth/rate-limit";
+import { createLoginRateLimiter, InMemoryLoginRateLimiter } from "../lib/auth/rate-limit";
 import { createLoginHandler, createLogoutHandler, createSessionLookupHandler, DUMMY_PASSWORD_HASH, resolvePhotographerAccess } from "../lib/auth/handlers";
 
 describe("auth primitives", () => {
@@ -60,6 +60,22 @@ describe("authentication handlers and protected access", () => {
     const request = (ip: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": ip, "x-forwarded-for": ip }, body: JSON.stringify({ email: "stable@example.test", password: "guess" }) });
     assert.equal((await login(request("198.51.100.1"))).status, 401);
     assert.equal((await login(request("203.0.113.9"))).status, 429);
+  });
+  it("bounds the local fallback and rejects new buckets at capacity", async () => {
+    const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 2);
+    assert.equal(await limiter.allow(["email:a"]), true);
+    assert.equal(await limiter.allow(["email:b"]), true);
+    assert.equal(await limiter.allow(["email:c"]), false);
+    assert.equal(limiter.bucketCount, 2);
+  });
+  it("uses local memory without Redis outside production and fails closed in production", async () => {
+    assert.ok(createLoginRateLimiter(undefined, false) instanceof InMemoryLoginRateLimiter);
+    const productionLimiter = createLoginRateLimiter(undefined, true);
+    await assert.rejects(productionLimiter.allow(["email:a"]), /REDIS_URL is required in production/);
+    const login = createLoginHandler({ rateLimiter: productionLimiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => false });
+    const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "a@example.test", password: "guess" }) }));
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "Serviço temporariamente indisponível." });
   });
   it("resets local attempt counts after the window", async () => {
     let now = 0;

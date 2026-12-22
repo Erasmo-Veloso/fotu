@@ -7,11 +7,24 @@ export interface LoginRateLimiter { allow(keys: string[]): Promise<boolean> }
 
 export class InMemoryLoginRateLimiter implements LoginRateLimiter {
   private readonly attempts = new Map<string, { count: number; expiresAt: number }>();
-  constructor(private readonly limit = LOGIN_LIMIT, private readonly windowMs = LOGIN_WINDOW_MS, private readonly now = () => Date.now()) {}
+  private operations = 0;
+  constructor(private readonly limit = LOGIN_LIMIT, private readonly windowMs = LOGIN_WINDOW_MS, private readonly now = () => Date.now(), private readonly maxBuckets = 10_000) {}
+  get bucketCount() { return this.attempts.size; }
   async allow(keys: string[]): Promise<boolean> {
     const time = this.now();
+    this.operations += 1;
+    if (this.operations % 256 === 0) {
+      for (const [candidate, item] of this.attempts) if (item.expiresAt <= time) this.attempts.delete(candidate);
+    }
+    const uniqueKeys = [...new Set(keys)];
+    const newKeys = uniqueKeys.filter((key) => {
+      const existing = this.attempts.get(key);
+      return !existing || existing.expiresAt <= time;
+    });
+    if (this.attempts.size + newKeys.length > this.maxBuckets) return false;
+
     let allowed = true;
-    for (const key of keys) {
+    for (const key of uniqueKeys) {
       let entry = this.attempts.get(key);
       if (!entry || entry.expiresAt <= time) {
         entry = { count: 0, expiresAt: time + this.windowMs };
@@ -20,7 +33,6 @@ export class InMemoryLoginRateLimiter implements LoginRateLimiter {
       entry.count += 1;
       if (entry.count > this.limit) allowed = false;
     }
-    if (this.attempts.size > 10_000) for (const [candidate, item] of this.attempts) if (item.expiresAt <= time) this.attempts.delete(candidate);
     return allowed;
   }
 }
@@ -40,16 +52,18 @@ export class RedisLoginRateLimiter implements LoginRateLimiter {
   }
 }
 
-let sharedLimiter: LoginRateLimiter | undefined;
-let sharedRedis: RedisClientType | undefined;
-export function getLoginRateLimiter(): LoginRateLimiter {
-  if (sharedLimiter) return sharedLimiter;
-  if (process.env.REDIS_URL) {
-    sharedRedis = createClient({ url: process.env.REDIS_URL });
-    sharedRedis.on("error", (error) => console.error("Redis login limiter error", error.message));
-    sharedLimiter = new RedisLoginRateLimiter(sharedRedis);
-  } else {
-    sharedLimiter = new InMemoryLoginRateLimiter();
+export function createLoginRateLimiter(redisUrl: string | undefined, isProduction: boolean): LoginRateLimiter {
+  if (redisUrl) {
+    const client = createClient({ url: redisUrl });
+    client.on("error", (error) => console.error("Redis login limiter error", error.message));
+    return new RedisLoginRateLimiter(client);
   }
+  if (isProduction) return { allow: async () => { throw new Error("REDIS_URL is required in production"); } };
+  return new InMemoryLoginRateLimiter();
+}
+
+let sharedLimiter: LoginRateLimiter | undefined;
+export function getLoginRateLimiter(): LoginRateLimiter {
+  sharedLimiter ??= createLoginRateLimiter(process.env.REDIS_URL, process.env.NODE_ENV === "production");
   return sharedLimiter;
 }
