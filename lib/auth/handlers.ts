@@ -18,9 +18,14 @@ export function createLoginHandler(deps: LoginDependencies) {
     const { email, password } = (body ?? {}) as { email?: unknown; password?: unknown };
     if (typeof email !== "string" || typeof password !== "string" || password.length > 1024) return Response.json({ error: "Credenciais inválidas." }, { status: 400 });
     const normalizedEmail = email.trim().toLowerCase();
-    const clientIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+    const rateLimitKeys = [`email:${normalizedEmail}`];
+    const trustedIpHeader = process.env.FOTU_TRUSTED_CLIENT_IP_HEADER?.toLowerCase();
+    if (trustedIpHeader === "x-real-ip") {
+      const trustedIp = request.headers.get(trustedIpHeader)?.trim();
+      if (trustedIp) rateLimitKeys.push(`ip:${trustedIp}`);
+    }
     let allowed: boolean;
-    try { allowed = await deps.rateLimiter.allow(`${normalizedEmail}:${clientIp}`); }
+    try { allowed = await deps.rateLimiter.allow(rateLimitKeys); }
     catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
     if (!allowed) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
     const account = await deps.findAccount(normalizedEmail);

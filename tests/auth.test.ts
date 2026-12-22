@@ -45,21 +45,29 @@ describe("authentication handlers and protected access", () => {
     let compared = 0;
     const limiter = new InMemoryLoginRateLimiter(2, 60_000, () => 1_000);
     const login = createLoginHandler({ rateLimiter: limiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
-    const makeRequest = () => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": "192.0.2.4" }, body: JSON.stringify({ email: "same@example.test", password: "guess" }) });
-    assert.equal((await login(makeRequest())).status, 401);
-    assert.equal((await login(makeRequest())).status, 401);
-    const limited = await login(makeRequest());
+    const makeRequest = (forwarded: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": forwarded, "x-forwarded-for": forwarded }, body: JSON.stringify({ email: "same@example.test", password: "guess" }) });
+    assert.equal((await login(makeRequest("192.0.2.4"))).status, 401);
+    assert.equal((await login(makeRequest("192.0.2.4"))).status, 401);
+    const limited = await login(makeRequest("203.0.113.99"));
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: "E-mail ou palavra-passe incorrectos." });
     assert.equal(compared, 2);
   });
+  it("ignores spoofed forwarding headers by default and enforces the stable email bucket", async () => {
+    delete process.env.FOTU_TRUSTED_CLIENT_IP_HEADER;
+    const limiter = new InMemoryLoginRateLimiter(1, 60_000, () => 1_000);
+    const login = createLoginHandler({ rateLimiter: limiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => false });
+    const request = (ip: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": ip, "x-forwarded-for": ip }, body: JSON.stringify({ email: "stable@example.test", password: "guess" }) });
+    assert.equal((await login(request("198.51.100.1"))).status, 401);
+    assert.equal((await login(request("203.0.113.9"))).status, 429);
+  });
   it("resets local attempt counts after the window", async () => {
     let now = 0;
     const limiter = new InMemoryLoginRateLimiter(1, 100, () => now);
-    assert.equal(await limiter.allow("key"), true);
-    assert.equal(await limiter.allow("key"), false);
+    assert.equal(await limiter.allow(["key"]), true);
+    assert.equal(await limiter.allow(["key"]), false);
     now = 100;
-    assert.equal(await limiter.allow("key"), true);
+    assert.equal(await limiter.allow(["key"]), true);
   });
   it("logs out by deleting the current session", async () => {
     let deleted = false;
