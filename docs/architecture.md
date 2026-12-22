@@ -60,6 +60,8 @@ Multi-região, réplica de leitura, RDS Multi-AZ, cache HA, CDN, lifecycle/tieri
 
 ## Arquitectura resultante
 
+O contrato versionado de jobs entre API e worker, incluindo validação, transições, retries, fencing, idempotência, isolamento por evento e privacidade, está especificado em [`contrato-jobs.md`](contrato-jobs.md).
+
 ### Aplicação e worker
 
 A aplicação web/API usa Next.js e TypeScript. O worker Python executa em processo/container separado no mesmo repositório, integrando bibliotecas de imagem sem misturar dependências de machine learning no runtime web. O worker não trata autenticação nem regras públicas; recebe jobs, obtém assets autorizados, executa o fornecedor facial escolhido futuramente e persiste apenas resultados necessários.

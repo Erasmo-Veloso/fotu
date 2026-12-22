@@ -1,5 +1,7 @@
 # Fotu Worker
 
+O contrato de jobs partilhado com a API, incluindo payload v1, estados, retries, lease/fencing, idempotência e evolução, está documentado em [`../docs/contrato-jobs.md`](../docs/contrato-jobs.md). O fixture em `../contracts/jobs/v1/face-index.json` é validado tanto pelo TypeScript como pelo Python.
+
 Worker Python responsável pelo processamento assíncrono de fotografias e tarefas de visão computacional.
 
 ## Estado actual
