@@ -1,0 +1,65 @@
+:root {
+  --violet: #7655ff;
+  --ink: #111111;
+  --paper: #fafafa;
+  --muted: #716f78;
+  --line: #e8e6ec;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+}
+a { color: inherit; text-decoration: none; }
+
+.site-shell { max-width: 1240px; margin: 0 auto; padding: 28px 48px 80px; }
+.nav { align-items: center; display: flex; justify-content: space-between; }
+.brand { align-items: center; display: inline-flex; gap: 10px; font-size: 30px; font-weight: 800; letter-spacing: -0.07em; }
+.brand-mark { align-items: center; background: var(--violet); border-radius: 12px; color: white; display: inline-flex; font-size: 22px; height: 34px; justify-content: center; transform: rotate(-12deg); width: 34px; }
+.nav-note { color: var(--muted); font-size: 13px; letter-spacing: 0.02em; }
+.hero { align-items: center; display: grid; gap: 70px; grid-template-columns: minmax(0, 1fr) minmax(360px, 0.8fr); min-height: 650px; }
+.hero-copy { max-width: 600px; }
+.eyebrow { color: var(--violet); font-size: 12px; font-weight: 700; letter-spacing: 0.11em; margin: 0 0 24px; text-transform: uppercase; }
+h1, h2, h3, p { margin-top: 0; }
+h1 { font-size: clamp(48px, 6vw, 82px); letter-spacing: -0.075em; line-height: 0.96; margin-bottom: 30px; max-width: 700px; }
+.hero-description { color: var(--muted); font-size: 18px; line-height: 1.55; max-width: 470px; }
+.hero-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 22px; margin-top: 38px; }
+.button { border-radius: 999px; font-size: 14px; font-weight: 700; padding: 15px 20px; }
+.button-primary { background: var(--ink); color: white; }
+.button-primary span { color: #bcaeff; margin-left: 12px; }
+.trust-note { color: var(--muted); font-size: 12px; max-width: 160px; }
+.hero-visual { height: 490px; position: relative; }
+.photo { border-radius: 24px; position: absolute; }
+.photo-back { background: #d7d0f7; height: 390px; right: 12%; rotate: 9deg; top: 50px; width: 72%; }
+.photo-front { background: #b9a5ff; box-shadow: 0 30px 60px #7655ff26; height: 390px; overflow: hidden; right: 20%; rotate: -5deg; top: 28px; width: 72%; }
+.photo-front::after { background: linear-gradient(140deg, #f8d4a9 0 30%, #e9947f 30% 60%, #553c76 60%); bottom: -5%; content: ""; height: 55%; left: -5%; opacity: .9; position: absolute; rotate: -7deg; width: 120%; }
+.photo-label { background: #fffdf8; border-radius: 10px; color: var(--ink); font-size: 10px; left: 22px; line-height: 1.2; padding: 9px 11px; position: absolute; top: 22px; transform: rotate(-3deg); z-index: 2; }
+.photo-label strong { font-size: 15px; letter-spacing: -0.06em; }
+.photo-sun { background: #ffd76f; border-radius: 50%; height: 150px; opacity: .9; position: absolute; right: 8%; top: 24%; width: 150px; }
+.photo-person { background: #3a275d; border-radius: 50% 50% 8px 8px; bottom: 18%; height: 190px; left: 38%; position: absolute; width: 125px; z-index: 1; }
+.floating-pill { background: white; border-radius: 999px; bottom: 58px; box-shadow: 0 12px 30px #11111116; font-size: 13px; font-weight: 700; padding: 14px 18px; position: absolute; right: 2%; }
+.process { border-top: 1px solid var(--line); padding-top: 70px; }
+.section-heading { align-items: end; display: flex; justify-content: space-between; }
+h2 { font-size: clamp(34px, 4vw, 54px); letter-spacing: -0.07em; line-height: 1; margin-bottom: 0; }
+.steps { display: grid; gap: 24px; grid-template-columns: repeat(3, 1fr); margin-top: 56px; }
+.step { border-top: 2px solid var(--ink); padding-top: 18px; }
+.step-number { color: var(--violet); font-size: 12px; font-weight: 700; }
+.step h3 { font-size: 21px; letter-spacing: -0.04em; margin: 40px 0 12px; }
+.step p { color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 250px; }
+
+@media (max-width: 800px) {
+  .site-shell { padding: 22px 22px 60px; }
+  .hero { gap: 30px; grid-template-columns: 1fr; min-height: auto; padding: 90px 0 100px; }
+  .hero-visual { height: 390px; }
+  .photo-back, .photo-front { height: 320px; }
+  .photo-person { height: 150px; width: 100px; }
+  .photo-sun { height: 110px; width: 110px; }
+  .steps { grid-template-columns: 1fr; }
+  .section-heading { align-items: start; flex-direction: column; gap: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
