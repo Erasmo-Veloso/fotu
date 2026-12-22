@@ -10,8 +10,10 @@ export const IMAGE_TYPES: Record<string, string> = {
 export type AssetStore = {
   ownsEvent(accountId: string, eventPublicId: string): Promise<{ id: string } | null>;
   create(input: { accountId: string; eventId: string; objectKey: string; stagingKey: string; contentType: string; sizeBytes: number }): Promise<{ publicId: string }>;
-  findForCompletion(accountId: string, eventPublicId: string, assetPublicId: string): Promise<{ id: string; objectKey: string; stagingKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" } | null>;
+  findForCompletion(accountId: string, eventPublicId: string, assetPublicId: string): Promise<{ id: string; objectKey: string; stagingKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" | "cleaning" } | null>;
   setStatus(assetId: string, status: "uploaded" | "rejected", verifiedSizeBytes?: number): Promise<void>;
+  claimExpiredPending(): Promise<Array<{ id: string; stagingKey: string }>>;
+  finishCleanup(assetId: string): Promise<void>;
 };
 export type UploadSigner = { signPost(input: { key: string; contentType: string }): Promise<{ url: string; fields: Record<string, string> }> };
 export type ObjectInspector = {
@@ -60,6 +62,7 @@ export function createCompleteUploadHandler(getAccount: () => Promise<Account>, 
     if (!asset) return Response.json({ error: "Asset não encontrado." }, { status: 404 });
     if (asset.status === "uploaded") return Response.json({ status: "uploaded" });
     if (asset.status === "rejected") return Response.json({ error: "Upload inválido." }, { status: 422 });
+    if (asset.status === "cleaning") return Response.json({ error: "Upload expirado." }, { status: 409 });
     const stagingObject = await inspector.inspect(asset.stagingKey);
     const object = stagingObject ?? await inspector.inspect(asset.objectKey);
     const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && detectImageType(object.prefix) === asset.contentType && (!stagingObject || typeof stagingObject.etag === "string");

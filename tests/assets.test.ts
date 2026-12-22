@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createAssetCleanupHandler } from "../lib/assets/cleanup";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createCompleteUploadHandler, createUploadUrlHandler, detectImageType, MAX_ASSET_SIZE_BYTES, uploadPostConditions, type AssetStore, type ObjectInspector, type UploadSigner } from "../lib/assets/handlers";
@@ -13,6 +14,8 @@ function fixture(owned = true) {
     async create(input) { created.push(input); return { publicId: "asset-public" }; },
     async findForCompletion(accountId, eventPublicId, assetPublicId) { return owned && accountId === "account-a" && eventPublicId === "event-public" && assetPublicId === "asset-public" ? { id: "asset-internal", objectKey: "final-key", stagingKey: "staging-key", contentType: "image/png", status: states.at(-1) === "uploaded" ? "uploaded" : states.at(-1) === "rejected" ? "rejected" : "pending" } : null; },
     async setStatus(_id, status, size) { states.push(status); if (size !== undefined) verifiedSizes.push(size); },
+    async claimExpiredPending() { return []; },
+    async finishCleanup() {},
   };
   const signer: UploadSigner = { async signPost(input) { signed.push(input); return { url: "https://storage.invalid/post", fields: { key: input.key, "Content-Type": input.contentType, policy: "signed-policy" } }; } };
   return { created, signed, states, verifiedSizes, store, handler: createUploadUrlHandler(async () => ({ id: "account-a" }), store, signer) };
@@ -94,8 +97,30 @@ describe("asset upload handlers", () => {
     assert.deepEqual(verifiedSizes, [321]);
     assert.deepEqual(states, ["uploaded"]);
   });
+  it("protects cleanup with the server secret and deletes expired staging objects", async () => {
+    let claims = 0;
+    const finished: string[] = [];
+    const deleted: string[] = [];
+    const cleanup = createAssetCleanupHandler({ async claimExpiredPending() { claims++; return [{ id: "expired-asset", stagingKey: "staging/expired-key" }]; }, async finishCleanup(id) { finished.push(id); } }, { async delete(key) { deleted.push(key); } }, "test-secret");
+    const unauthorized = await cleanup(new Request("http://localhost/api/internal/assets/cleanup", { method: "POST" }));
+    assert.equal(unauthorized.status, 401);
+    assert.equal(claims, 0);
+    const response = await cleanup(new Request("http://localhost/api/internal/assets/cleanup", { method: "POST", headers: { authorization: "Bearer test-secret" } }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { cleaned: 1 });
+    assert.deepEqual(deleted, ["staging/expired-key"]);
+    assert.deepEqual(finished, ["expired-asset"]);
+  });
+  it("leaves failed cleanup claimed for a later retry", async () => {
+    const finished: string[] = [];
+    const cleanup = createAssetCleanupHandler({ async claimExpiredPending() { return [{ id: "retry-asset", stagingKey: "staging/retry-key" }]; }, async finishCleanup(id) { finished.push(id); } }, { async delete() { throw new Error("storage unavailable"); } }, "test-secret");
+    const response = await cleanup(new Request("http://localhost/api/internal/assets/cleanup", { method: "POST", headers: { authorization: "Bearer test-secret" } }));
+    assert.equal(response.status, 500);
+    assert.deepEqual(finished, []);
+  });
   it("keeps assets private by default at the database layer", async () => {
     const migration = await readFile(new URL("../db/migrations/003_assets.sql", import.meta.url), "utf8");
     assert.ok(migration.includes("is_public boolean NOT NULL DEFAULT false CHECK (is_public = false)"));
+    assert.ok(migration.includes("expires_at timestamptz NOT NULL DEFAULT (now() + interval '24 hours')"));
   });
 });
