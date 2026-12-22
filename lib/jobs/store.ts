@@ -68,9 +68,13 @@ type Queryable = { query(sql: string, values: unknown[]): Promise<{ rows: unknow
 // system that also deduplicates by (jobId, effectKey). A missing row means the
 // lease is stale or that effect key was already claimed; neither may proceed.
 export async function claimJobEffect(id: string, leaseToken: string, effectKey: string, db: Queryable = pool) {
-  const result = await db.query(`INSERT INTO processing_job_effects (job_id, effect_key, lease_token)
-    SELECT j.id, $3, j.lease_token FROM processing_jobs j
-    WHERE j.id = $1 AND j.status = 'running' AND j.lease_token = $2 AND j.lease_expires_at > now()
+  const result = await db.query(`WITH active_job AS MATERIALIZED (
+      SELECT id, lease_token FROM processing_jobs
+      WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now()
+      FOR UPDATE
+    )
+    INSERT INTO processing_job_effects (job_id, effect_key, lease_token)
+    SELECT id, $3, lease_token FROM active_job
     ON CONFLICT (job_id, effect_key) DO NOTHING RETURNING job_id, effect_key`, [id, leaseToken, effectKey]);
   return (result.rows[0] as { job_id: string; effect_key: string } | undefined) ?? null;
 }

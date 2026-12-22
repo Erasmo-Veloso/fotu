@@ -46,7 +46,7 @@ describe("processing job API", () => {
     assert.equal(permanent.retryability, "permanent");
     assert.equal(transient.retryability, "transient");
     assert.match(store, /WHEN NOT \$4 OR attempts >= max_attempts THEN 'failed'/);
-    assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)/);
+    assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)\s+FOR UPDATE/);
     assert.match(migration, /PRIMARY KEY \(job_id, effect_key\)/);
   });
   it("rejects effects for expired or stale lease tokens and deduplicates effect keys", async () => {
@@ -67,5 +67,22 @@ describe("processing job API", () => {
     assert.equal(await claimJobEffect("job-1", activeToken, "write-index", db), null);
     assert.equal(calls.length, 3);
     assert.match(calls[0].sql, /ON CONFLICT \(job_id, effect_key\) DO NOTHING/);
+  });
+  it("serializes effect claims with recovery and rejects the old token after recovery wins", async () => {
+    let lease: { status: "running" | "queued"; token: string | null } = { status: "running", token: "lease-before-recovery" };
+    let observedLockedSql = false;
+    const db = { async query(sql: string, values: unknown[]) {
+      observedLockedSql = /FOR UPDATE/.test(sql);
+      const [id, token, effectKey] = values as string[];
+      if (!observedLockedSql || id !== "job-1" || lease.status !== "running" || lease.token !== token) return { rows: [] };
+      return { rows: [{ job_id: id, effect_key: effectKey }] };
+    } };
+
+    // Model recovery obtaining the row lock first and replacing the lease before
+    // the waiting effect claim revalidates its WHERE clause.
+    lease = { status: "queued", token: null };
+    const result = await claimJobEffect("job-1", "lease-before-recovery", "write-index", db);
+    assert.equal(result, null);
+    assert.equal(observedLockedSql, true);
   });
 });
