@@ -132,10 +132,10 @@ def dispatch_one(
             job.lease_token,
             group_resolver,
         )
-    except PermanentIndexError as exc:
-        queue.finish(job.id, job.lease_token, "permanent", str(exc))
-    except Exception as exc:
-        queue.finish(job.id, job.lease_token, "transient", str(exc))
+    except PermanentIndexError:
+        queue.finish(job.id, job.lease_token, "permanent", "processing_rejected")
+    except Exception:
+        queue.finish(job.id, job.lease_token, "transient", "processing_failed")
     else:
         queue.finish(job.id, job.lease_token, "success")
     return True

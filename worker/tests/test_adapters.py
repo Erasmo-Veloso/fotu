@@ -1,3 +1,5 @@
+import pytest
+
 from fotu_worker.adapters import PostgresIndexStore, PostgresJobQueue, WorkerConfig
 from fotu_worker.indexing import FaceIndexJob
 
@@ -47,6 +49,17 @@ def test_postgres_queue_claim_and_finish_use_fencing_contract():
     assert queue.finish("job", "lease", "success")
     assert "lease_token = %s" in conn.calls[1][0]
     assert not queue.finish("job", "stale-lease", "success")
+
+
+def test_postgres_finish_rejects_retry_status_for_permanent_error_before_persistence():
+    conn = FakeConnection([])
+    queue = PostgresJobQueue(FakePool(conn))
+    with pytest.raises(ValueError, match="does not match error retryability"):
+        queue.finish("job", "lease", "transient", "authorization_denied")
+    assert conn.calls == []
+    with pytest.raises(ValueError, match="does not match error retryability"):
+        queue.finish("job", "lease", "transient", "processing_rejected")
+    assert conn.calls == []
 
 
 def test_worker_configuration_requires_explicit_database_and_storage(monkeypatch):

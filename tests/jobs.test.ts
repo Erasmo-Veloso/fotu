@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createJobHandlers, type JobProgress, type JobStore } from "../lib/jobs/handlers";
-import { claimJobEffect, completeJobEffect, releaseJobEffect, renewJobLease, type JobOutcome } from "../lib/jobs/store";
+import { claimJobEffect, completeJobEffect, releaseJobEffect, renewJobLease, validateJobOutcome, type JobOutcome } from "../lib/jobs/store";
 
 const job: JobProgress = { public_id: "job-1", asset_public_id: "asset-1", purpose: "index_asset", status: "queued", attempts: 0, max_attempts: 5, available_at: "2026-01-01T00:00:00Z", last_error: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", completed_at: null };
 function fixture(account: { id: string } | null = { id: "account-a" }) {
@@ -41,10 +41,14 @@ describe("processing job API", () => {
   it("classifies permanent failures as terminal and transient failures as retryable", async () => {
     const migration = await readFile(new URL("../db/migrations/004_processing_jobs.sql", import.meta.url), "utf8");
     const store = await readFile(new URL("../lib/jobs/store.ts", import.meta.url), "utf8");
-    const permanent: JobOutcome = { kind: "failure", retryability: "permanent", error: "unsupported format" };
-    const transient: JobOutcome = { kind: "failure", retryability: "transient", error: "storage unavailable" };
-    assert.equal(permanent.retryability, "permanent");
-    assert.equal(transient.retryability, "transient");
+    const permanent: JobOutcome = { kind: "failure", retryable: false, code: "processing_rejected" };
+    const transient: JobOutcome = { kind: "failure", retryable: true, code: "storage_unavailable" };
+    assert.equal(permanent.retryable, false);
+    assert.equal(transient.retryable, true);
+    assert.equal(validateJobOutcome(permanent), false);
+    assert.equal(validateJobOutcome(transient), true);
+    assert.throws(() => validateJobOutcome({ kind: "failure", code: "authorization_denied", retryable: true }), /does not match/);
+    assert.throws(() => validateJobOutcome({ kind: "failure", code: "storage_unavailable", retryable: false }), /does not match/);
     assert.match(store, /WHEN NOT \$4 OR attempts >= max_attempts THEN 'failed'/);
     assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)\s+FOR UPDATE/);
     assert.match(migration, /PRIMARY KEY \(job_id, effect_key\)/);
