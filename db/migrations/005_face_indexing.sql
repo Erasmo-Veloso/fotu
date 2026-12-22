@@ -1,17 +1,24 @@
 -- Biometric records are worker-only. Never select these columns in public API projections.
 ALTER TABLE assets ADD CONSTRAINT assets_event_id_id_unique UNIQUE (event_id, id);
 ALTER TABLE events ADD COLUMN face_indexing_enabled boolean NOT NULL DEFAULT false;
-ALTER TABLE processing_jobs ADD COLUMN biometric_subject_key text;
+ALTER TABLE events ADD COLUMN face_biometric_processing_authorized boolean NOT NULL DEFAULT false;
+ALTER TABLE events ADD COLUMN face_biometric_notice_version text;
+ALTER TABLE events ADD COLUMN face_biometric_authorized_at timestamptz;
+ALTER TABLE events ADD COLUMN face_biometric_authorized_by uuid REFERENCES accounts(id) ON DELETE RESTRICT;
+ALTER TABLE events ADD CONSTRAINT events_face_biometric_authorization_check CHECK (
+  NOT face_biometric_processing_authorized OR
+  (face_biometric_notice_version IS NOT NULL AND face_biometric_authorized_at IS NOT NULL
+    AND face_biometric_authorized_by IS NOT NULL)
+);
 
--- Consent to indexing is distinct from permission to submit a selfie or search.
--- subject_key is an opaque server-side participant identifier, never a face template.
-CREATE TABLE face_indexing_consents (
+-- Individual permission to submit a selfie/search is separate from event-wide
+-- authorization to process faces found in uploaded event photos.
+CREATE TABLE face_search_consents (
   event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-  subject_key text NOT NULL CHECK (length(subject_key) BETWEEN 1 AND 200),
-  indexing_consented boolean NOT NULL DEFAULT false,
+  participant_key text NOT NULL CHECK (length(participant_key) BETWEEN 1 AND 200),
   selfie_search_consented boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (event_id, subject_key)
+  PRIMARY KEY (event_id, participant_key)
 );
 CREATE TABLE face_embeddings (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

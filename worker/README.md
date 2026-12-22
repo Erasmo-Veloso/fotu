@@ -4,7 +4,7 @@ Worker Python responsável pelo processamento assíncrono de fotografias e taref
 
 ## Estado actual
 
-Esta é apenas a fundação do serviço. O worker ainda não contém um modelo facial nem processa dados reais. A escolha do fornecedor será feita na issue de avaliação de modelos, considerando licença, precisão, desempenho, custo e privacidade.
+O worker inclui o provider provisório OpenCV YuNet/SFace, mas não inclui nem descarrega pesos. Os artefactos devem ser fornecidos pelo deployment. A selecção continua condicionada à validação de qualidade, proveniência e privacidade descrita na decisão de modelo.
 
 ## Contrato de efeitos dos jobs
 
@@ -24,6 +24,11 @@ pip install -e ".[dev]"
 python -m fotu_worker
 ```
 
+Para executar o worker com PostgreSQL, S3 e OpenCV, instale
+`pip install -e '.[production]'`, defina as variáveis de configuração em
+`.env.example`, configure os caminhos dos modelos e execute
+`FOTU_WORKER_MODE=face-index python -m fotu_worker`.
+
 ## Verificações
 
 ```bash
@@ -35,21 +40,31 @@ O worker deve permanecer independente do runtime Next.js e comunicar com a aplic
 
 ## Indexação facial
 
-`fotu_worker.indexing.dispatch_one` é o handler de jobs `face_index`: reclama um job
-com token de lease, valida enablement do evento e consentimento explícito de
-indexação, processa a imagem e conclui o job com sucesso, falha permanente ou
-falha transitória. A store de produção deve aplicar o token como fencing token no
-claim/finish e implementar `transaction()` em PostgreSQL. O corpo transaccional
-substitui todos os embeddings e memberships do asset, apagando primeiro os dados
-anteriores; qualquer erro deve reverter ambas as alterações. A repetição do mesmo
-job/asset fica assim idempotente e retoma após falha.
+`fotu_worker.indexing.dispatch_one` reclama jobs `face_index` do PostgreSQL com
+`FOR UPDATE SKIP LOCKED`, processa assets no bucket S3 configurado e conclui o job
+sob o token de lease actual. `FOTU_WORKER_MODE=face-index` inicia o consumo
+contínuo; a configuração de banco e armazenamento é obrigatória.
 
-Os adaptadores PostgreSQL, object storage e execução contínua do dispatcher ainda
-não fazem parte deste worker. O contrato não presume Redis: `JobQueue` representa
-o contrato de jobs existente (claim com lease e finish condicionado pelo token).
-O esquema mantém consentimento para indexação separado do consentimento para
-submeter selfie/pesquisar. O índice só pode ser calculado com o primeiro activo e
-com `events.face_indexing_enabled = true`; ambos negam por omissão.
+Antes da inferência e novamente dentro da transacção final, o worker exige
+`events.face_indexing_enabled`, autorização de processamento biométrico e versão
+de aviso registadas. Todos negam por omissão. O bloqueio partilhado da linha do
+evento serializa a escrita com a revogação; a validação do lease na mesma
+transacção impede um worker obsoleto de gravar. Permissão individual para enviar
+selfie/pesquisar é registada separadamente e não autoriza processamento das fotos
+do evento.
+
+Esta autorização é deliberadamente ao nível do evento: cada fotografia pode
+conter várias pessoas e o worker não tem um meio fiável de identificar cada rosto
+antes de gerar embeddings. Por isso, o organizador tem de obter autorização e
+apresentar aviso aplicável ao processamento facial de todas as pessoas que possam
+aparecer nas fotografias antes de activar a função. Uma autorização individual
+para pesquisa não cobre terceiros presentes na mesma imagem. Se não for possível
+obter essa autorização/aviso para o evento, mantenha a indexação desactivada.
+
+O adaptador PostgreSQL apaga embeddings/memberships antigos e grava o resultado
+inteiro numa única transacção. Falhas revertem as alterações para permitir retry.
+O adaptador S3 lê o objecto privado pelo `object_key`; não copia assets. Redis não
+é necessário para este contrato de job.
 
 Embeddings e metadados de modelos são apenas para servidor/worker, segregados por
 evento e nunca são mecanismo de autenticação. Pesos não são incluídos no repositório.

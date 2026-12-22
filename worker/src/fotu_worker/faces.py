@@ -1,4 +1,5 @@
 """Worker-only face provider contract and safe production provider setup."""
+
 from __future__ import annotations
 
 import hashlib

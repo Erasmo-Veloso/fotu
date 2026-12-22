@@ -1,4 +1,5 @@
 """Fenced job dispatch and atomic event-scoped face indexing contracts."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -33,9 +34,11 @@ class IndexTransaction(Protocol):
 
 
 class IndexStore(Protocol):
-    def indexing_allowed(self, event_id: str, subject_key: str) -> bool: ...
+    def indexing_allowed(self, event_id: str) -> bool: ...
     def read_asset(self, event_id: str, asset_id: str) -> bytes: ...
-    def transaction(self) -> AbstractContextManager[IndexTransaction]: ...
+    def transaction(
+        self, job_id: str, lease_token: str
+    ) -> AbstractContextManager[IndexTransaction]: ...
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,6 @@ class FaceIndexJob:
     lease_token: str
     event_id: str
     asset_id: str
-    subject_key: str
     group_ids: tuple[str, ...] = ()
 
 
@@ -58,23 +60,24 @@ class JobQueue(Protocol):
 def index_asset(
     event_id: str,
     asset_id: str,
-    subject_key: str,
     group_ids: Sequence[str],
     provider: FaceProvider,
     store: IndexStore,
+    job_id: str,
+    lease_token: str,
 ) -> int:
-    if not event_id or not asset_id or not subject_key:
-        raise PermanentIndexError("event_id, asset_id and subject_key are required")
-    if not store.indexing_allowed(event_id, subject_key):
+    if not event_id or not asset_id:
+        raise PermanentIndexError("event_id and asset_id are required")
+    if not store.indexing_allowed(event_id):
         raise PermanentIndexError(
-            "Face indexing is disabled or explicit indexing consent is absent"
+            "Face indexing is disabled or event biometric authorization is absent"
         )
     image = store.read_asset(event_id, asset_id)
     faces = provider.embed(image)
     rows = [(face.face_index, face.values) for face in faces]
     # One transaction clears stale embeddings and memberships, then writes the
     # complete current result. An adapter must roll the entire context back on error.
-    with store.transaction() as transaction:
+    with store.transaction(job_id, lease_token) as transaction:
         transaction.replace_embeddings(
             event_id,
             asset_id,
@@ -96,10 +99,11 @@ def dispatch_one(queue: JobQueue, store: IndexStore, provider: FaceProvider) -> 
         index_asset(
             job.event_id,
             job.asset_id,
-            job.subject_key,
             job.group_ids,
             provider,
             store,
+            job.id,
+            job.lease_token,
         )
     except PermanentIndexError as exc:
         queue.finish(job.id, job.lease_token, "permanent", str(exc))

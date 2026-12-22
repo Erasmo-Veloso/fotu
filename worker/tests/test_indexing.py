@@ -31,8 +31,8 @@ class MemoryStore:
         self.lock = RLock()
         self.fail_once = False
 
-    def indexing_allowed(self, event_id, subject_key):
-        return self.allowed and event_id == "event-a" and subject_key == "subject-a"
+    def indexing_allowed(self, event_id):
+        return self.allowed and event_id == "event-a"
 
     def read_asset(self, event_id, asset_id):
         if event_id != "event-a":
@@ -40,10 +40,12 @@ class MemoryStore:
         return b"fixture-image"
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, job_id, lease_token):
         with self.lock:
             old_embeddings, old_members = dict(self.embeddings), set(self.members)
             try:
+                if not self.allowed:
+                    raise PermanentIndexError("revoked during inference")
                 yield self
             except Exception:
                 self.embeddings, self.members = old_embeddings, old_members
@@ -82,30 +84,32 @@ class MemoryQueue:
 def test_consent_denied_by_default_and_indexing_allowed():
     denied = MemoryStore(allowed=False)
     with pytest.raises(PermanentIndexError):
-        index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(), denied)
+        index_asset("event-a", "asset-1", ["g1"], FixtureProvider(), denied, "job", "lease")
     allowed = MemoryStore()
-    assert index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(), allowed) == 1
+    assert (
+        index_asset("event-a", "asset-1", ["g1"], FixtureProvider(), allowed, "job", "lease") == 1
+    )
     assert len(allowed.embeddings) == 1
 
 
 def test_reprocessing_removes_stale_faces_and_memberships():
     store = MemoryStore()
-    index_asset("event-a", "asset-1", "subject-a", ["g1", "g2"], FixtureProvider(3), store)
-    index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store)
+    index_asset("event-a", "asset-1", ["g1", "g2"], FixtureProvider(3), store, "job", "lease")
+    index_asset("event-a", "asset-1", ["g2"], FixtureProvider(1), store, "job", "lease")
     assert len(store.embeddings[("event-a", "asset-1")][3]) == 1
     assert store.members == {("event-a", "asset-1", "g2")}
 
 
 def test_partial_replacement_rolls_back_and_retry_succeeds():
     store = MemoryStore()
-    index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(2), store)
+    index_asset("event-a", "asset-1", ["g1"], FixtureProvider(2), store, "job", "lease")
     before = dict(store.embeddings)
     store.fail_once = True
     with pytest.raises(RuntimeError):
-        index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store)
+        index_asset("event-a", "asset-1", ["g2"], FixtureProvider(1), store, "job", "lease")
     assert store.embeddings == before
     assert store.members == {("event-a", "asset-1", "g1")}
-    assert index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store) == 1
+    assert index_asset("event-a", "asset-1", ["g2"], FixtureProvider(1), store, "job", "lease") == 1
     assert store.members == {("event-a", "asset-1", "g2")}
 
 
@@ -115,7 +119,9 @@ def test_duplicate_concurrent_invocations_are_serialized_and_idempotent():
 
     def run():
         try:
-            index_asset("event-a", "asset-1", "subject-a", ["g1", "g2"], FixtureProvider(), store)
+            index_asset(
+                "event-a", "asset-1", ["g1", "g2"], FixtureProvider(), store, "job", "lease"
+            )
         except Exception as exc:  # pragma: no cover - asserted empty
             failures.append(exc)
 
@@ -130,7 +136,7 @@ def test_duplicate_concurrent_invocations_are_serialized_and_idempotent():
 
 
 def test_job_dispatch_classifies_consent_and_transient_failures():
-    job = FaceIndexJob("job-1", "lease-1", "event-a", "asset-1", "subject-a", ("g1",))
+    job = FaceIndexJob("job-1", "lease-1", "event-a", "asset-1", ("g1",))
     queue = MemoryQueue(job)
     assert dispatch_one(queue, MemoryStore(), FixtureProvider())
     assert queue.outcomes == [("job-1", "success", None)]
@@ -142,6 +148,20 @@ def test_job_dispatch_classifies_consent_and_transient_failures():
     queue = MemoryQueue(job)
     assert dispatch_one(queue, MemoryStore(), FixtureProvider(failure=True))
     assert queue.outcomes[0][1] == "transient"
+
+
+def test_revocation_after_inference_discards_embeddings():
+    store = MemoryStore()
+
+    class RevokingProvider(FixtureProvider):
+        def embed(self, image):
+            result = super().embed(image)
+            store.allowed = False
+            return result
+
+    with pytest.raises(PermanentIndexError):
+        index_asset("event-a", "asset-1", ["g1"], RevokingProvider(), store, "job", "lease")
+    assert not store.embeddings
 
 
 def test_model_version_changes_with_artifact_bytes(tmp_path: Path):
