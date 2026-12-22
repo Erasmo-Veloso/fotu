@@ -73,3 +73,7 @@ uv run --locked --directory worker pytest
 ```
 
 O GitHub Actions executa estas verificações em cada pull request para `main` e em cada push para `main`. O job instala as dependências JavaScript com `npm ci` e sincroniza o worker com `uv.lock`; `--locked` faz o comando falhar se o lockfile estiver desactualizado. Não são necessários serviços ou segredos externos.
+
+### Contas de fotógrafos
+
+A autenticação usa PostgreSQL. Aplique as migrações em `db/migrations` antes de iniciar a aplicação. O registo público está desactivado; crie a conta inicial numa operação administrativa, guardando apenas um hash bcrypt com custo 12 em `accounts.password_hash`. As sessões guardam somente o SHA-256 do token aleatório; o token é enviado num cookie `httpOnly`, `SameSite=Lax` e `Secure` em produção. A área protegida fica em `/photographer`.
