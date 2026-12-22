@@ -44,7 +44,11 @@ export const faceIndexingProducerStore: FaceIndexingProducerStore = {
          SELECT e.account_id, e.id, a.id, 'face_index'
          FROM events e JOIN assets a ON a.event_id = e.id AND a.account_id = e.account_id
          WHERE e.id = $1 AND e.account_id = $2 AND a.status = 'uploaded'
-         ON CONFLICT (event_id, asset_id, purpose) DO NOTHING
+         ON CONFLICT (event_id, asset_id, purpose) DO UPDATE SET
+           status = 'queued', attempts = 0, available_at = now(),
+           lease_token = NULL, lease_expires_at = NULL, last_error = NULL,
+           completed_at = NULL, updated_at = now()
+         WHERE processing_jobs.status = 'failed'
          RETURNING id`,
         [eventId, accountId],
       );

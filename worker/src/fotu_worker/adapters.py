@@ -226,6 +226,12 @@ class _IndexTransactionContext:
     def replace_memberships(self, event_id: str, asset_id: str, group_ids: Sequence[str]) -> None:
         if (event_id, asset_id) != (self.event_id, self.asset_id):
             raise PermanentIndexError("Membership write is outside the claimed event asset")
+        valid = self.conn.execute(
+            "SELECT count(*) FROM face_groups WHERE event_id = %s AND id = ANY(%s::uuid[])",
+            (event_id, list(group_ids)),
+        ).fetchone()
+        if valid is None or valid[0] != len(set(group_ids)):
+            raise PermanentIndexError("Group resolver returned a group outside the event")
         self.conn.execute(
             "DELETE FROM face_group_memberships WHERE event_id = %s AND asset_id = %s",
             (event_id, asset_id),

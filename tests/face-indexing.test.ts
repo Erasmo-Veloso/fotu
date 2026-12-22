@@ -8,7 +8,7 @@ import {
 
 function fixture(owner = "owner") {
   let enabled = false;
-  const jobs = new Set<string>();
+  const jobs = new Map<string, "queued" | "failed" | "succeeded">();
   const store: FaceIndexingProducerStore = {
     async configureAndEnqueue(accountId, eventPublicId, authorization: FaceIndexingAuthorization) {
       if (accountId !== owner || eventPublicId !== "event-public") return null;
@@ -16,8 +16,9 @@ function fixture(owner = "owner") {
       if (!enabled) return { enabled, jobsEnqueued: 0 };
       let jobsEnqueued = 0;
       for (const asset of ["asset-1", "asset-2"]) {
-        if (!jobs.has(asset)) {
-          jobs.add(asset);
+        const status = jobs.get(asset);
+        if (!status || status === "failed") {
+          jobs.set(asset, "queued");
           jobsEnqueued += 1;
         }
       }
@@ -72,5 +73,18 @@ describe("event face-indexing producer", () => {
     assert.deepEqual(await response.json(), { face_indexing_enabled: false, jobs_enqueued: 0 });
     assert.equal(isEnabled(), false);
     assert.equal(jobs.size, 0);
+  });
+
+  it("requeues failed jobs but preserves completed jobs on authorization retry", async () => {
+    const { store, jobs } = fixture();
+    jobs.set("asset-1", "failed");
+    jobs.set("asset-2", "succeeded");
+    const owner = createFaceIndexingProducerHandlers(async () => ({ id: "owner" }), store);
+    const response = await owner.PUT(request(authorization), "event-public");
+    assert.deepEqual(await response.json(), { face_indexing_enabled: true, jobs_enqueued: 1 });
+    assert.equal(jobs.get("asset-1"), "queued");
+    assert.equal(jobs.get("asset-2"), "succeeded");
+    const retry = await owner.PUT(request(authorization), "event-public");
+    assert.deepEqual(await retry.json(), { face_indexing_enabled: true, jobs_enqueued: 0 });
   });
 });

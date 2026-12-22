@@ -41,13 +41,30 @@ class IndexStore(Protocol):
     ) -> AbstractContextManager[IndexTransaction]: ...
 
 
+class GroupMembershipResolver(Protocol):
+    """Resolve an asset's event groups from current embeddings.
+
+    Return None when unavailable or below its configured confidence threshold to
+    preserve current memberships. Return an explicit sequence (possibly empty)
+    only when the resolver has a valid result. This contract does not identify a
+    person and must not be used without a configured resolver and threshold.
+    """
+
+    def resolve(
+        self,
+        event_id: str,
+        asset_id: str,
+        embeddings: Sequence[tuple[int, tuple[float, ...]]],
+    ) -> Sequence[str] | None: ...
+
+
 @dataclass(frozen=True)
 class FaceIndexJob:
     id: str
     lease_token: str
     event_id: str
     asset_id: str
-    group_ids: tuple[str, ...] = ()
+    group_ids: tuple[str, ...] | None = None
 
 
 class JobQueue(Protocol):
@@ -60,11 +77,12 @@ class JobQueue(Protocol):
 def index_asset(
     event_id: str,
     asset_id: str,
-    group_ids: Sequence[str],
+    group_ids: Sequence[str] | None,
     provider: FaceProvider,
     store: IndexStore,
     job_id: str,
     lease_token: str,
+    group_resolver: GroupMembershipResolver | None = None,
 ) -> int:
     if not event_id or not asset_id:
         raise PermanentIndexError("event_id and asset_id are required")
@@ -75,8 +93,10 @@ def index_asset(
     image = store.read_asset(event_id, asset_id)
     faces = provider.embed(image)
     rows = [(face.face_index, face.values) for face in faces]
-    # One transaction clears stale embeddings and memberships, then writes the
-    # complete current result. An adapter must roll the entire context back on error.
+    if group_ids is None and group_resolver is not None:
+        group_ids = group_resolver.resolve(event_id, asset_id, rows)
+    # Embeddings are replaced atomically. Memberships change only for an explicit
+    # resolver result; absent/uncertain resolution preserves the existing set.
     with store.transaction(job_id, lease_token) as transaction:
         transaction.replace_embeddings(
             event_id,
@@ -86,11 +106,17 @@ def index_asset(
             provider.model_metadata,
             rows,
         )
-        transaction.replace_memberships(event_id, asset_id, tuple(dict.fromkeys(group_ids)))
+        if group_ids is not None:
+            transaction.replace_memberships(event_id, asset_id, tuple(dict.fromkeys(group_ids)))
     return len(rows)
 
 
-def dispatch_one(queue: JobQueue, store: IndexStore, provider: FaceProvider) -> bool:
+def dispatch_one(
+    queue: JobQueue,
+    store: IndexStore,
+    provider: FaceProvider,
+    group_resolver: GroupMembershipResolver | None = None,
+) -> bool:
     """Claim and process one face-index job; lease token fences completion."""
     job = queue.claim("face_index")
     if job is None:
@@ -104,6 +130,7 @@ def dispatch_one(queue: JobQueue, store: IndexStore, provider: FaceProvider) -> 
             store,
             job.id,
             job.lease_token,
+            group_resolver,
         )
     except PermanentIndexError as exc:
         queue.finish(job.id, job.lease_token, "permanent", str(exc))

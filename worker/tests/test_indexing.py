@@ -5,7 +5,12 @@ from threading import RLock, Thread
 import pytest
 
 from fotu_worker.faces import FaceEmbedding, model_fingerprint
-from fotu_worker.indexing import FaceIndexJob, PermanentIndexError, dispatch_one, index_asset
+from fotu_worker.indexing import (
+    FaceIndexJob,
+    PermanentIndexError,
+    dispatch_one,
+    index_asset,
+)
 
 
 class FixtureProvider:
@@ -98,6 +103,36 @@ def test_reprocessing_removes_stale_faces_and_memberships():
     index_asset("event-a", "asset-1", ["g2"], FixtureProvider(1), store, "job", "lease")
     assert len(store.embeddings[("event-a", "asset-1")][3]) == 1
     assert store.members == {("event-a", "asset-1", "g2")}
+
+
+def test_missing_group_resolution_preserves_membership_when_face_count_shrinks():
+    store = MemoryStore()
+    index_asset("event-a", "asset-1", ["g1", "g2"], FixtureProvider(3), store, "job", "lease")
+    index_asset("event-a", "asset-1", None, FixtureProvider(1), store, "job", "lease")
+    assert len(store.embeddings[("event-a", "asset-1")][3]) == 1
+    assert store.members == {("event-a", "asset-1", "g1"), ("event-a", "asset-1", "g2")}
+
+
+def test_configured_group_resolver_is_idempotent_and_explicit_empty_clears():
+    class FixtureResolver:
+        def __init__(self, result):
+            self.result = result
+
+        def resolve(self, event_id, asset_id, embeddings):
+            assert event_id == "event-a"
+            assert asset_id == "asset-1"
+            assert embeddings
+            return self.result
+
+    store = MemoryStore()
+    resolver = FixtureResolver(["event-group-1"])
+    for _ in range(2):
+        index_asset("event-a", "asset-1", None, FixtureProvider(), store, "job", "lease", resolver)
+    assert store.members == {("event-a", "asset-1", "event-group-1")}
+    index_asset(
+        "event-a", "asset-1", None, FixtureProvider(), store, "job", "lease", FixtureResolver([])
+    )
+    assert not store.members
 
 
 def test_partial_replacement_rolls_back_and_retry_succeeds():

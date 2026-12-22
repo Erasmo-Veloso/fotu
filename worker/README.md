@@ -66,5 +66,14 @@ inteiro numa única transacção. Falhas revertem as alterações para permitir 
 O adaptador S3 lê o objecto privado pelo `object_key`; não copia assets. Redis não
 é necessário para este contrato de job.
 
+O contrato `GroupMembershipResolver` recebe os embeddings actuais e devolve uma
+lista de grupos do evento, uma lista vazia quando a resolução válida não encontrou
+grupo, ou `None` quando o resolver está ausente/abaixo do limiar configurado.
+`None` preserva memberships existentes; uma lista explícita substitui-as na mesma
+transacção que os embeddings. Não há resolver de produção nem limiar configurado
+neste momento, portanto novos assets não recebem uma identidade/grupo inferido e
+reprocessamentos mantêm memberships existentes. Uma implementação futura tem de
+configurar limiar e validar todos os grupos no mesmo evento antes de associar.
+
 Embeddings e metadados de modelos são apenas para servidor/worker, segregados por
 evento e nunca são mecanismo de autenticação. Pesos não são incluídos no repositório.

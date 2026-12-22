@@ -82,6 +82,7 @@ def test_postgres_index_transaction_revalidates_lease_and_event_authorization():
         [
             ("event", "asset"),
             (True, True, "notice-v1", "timestamp", "organizer"),
+            (0,),
         ]
     )
     store = PostgresIndexStore(FakePool(conn), object(), "bucket")
@@ -91,6 +92,7 @@ def test_postgres_index_transaction_revalidates_lease_and_event_authorization():
     assert "lease_expires_at > now() FOR UPDATE" in conn.calls[0][0]
     assert "FOR SHARE" in conn.calls[1][0]
     assert "DELETE FROM face_embeddings" in conn.calls[2][0]
+    assert "ANY(%s::uuid[])" in conn.calls[4][0]
 
 
 def test_postgres_index_transaction_rejects_revoked_event_before_writes():
