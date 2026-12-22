@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const steps = [
   ["01", "Crie o evento", "Importe as fotografias e deixe a Fotu organizar o trabalho."],
@@ -11,8 +12,7 @@ export default function Home() {
     <main className="site-shell">
       <nav className="nav" aria-label="Navegação principal">
         <Link className="brand" href="/" aria-label="Fotu, início">
-          <span className="brand-mark" aria-hidden="true">↗</span>
-          <span>fotu</span>
+          <Image className="brand-logo" src="/brand/fotu-logo.svg" alt="Fotu" width={142} height={38} priority />
         </Link>
         <span className="nav-note">Find yourself.</span>
       </nav>

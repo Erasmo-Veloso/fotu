@@ -18,8 +18,8 @@ a { color: inherit; text-decoration: none; }
 
 .site-shell { max-width: 1240px; margin: 0 auto; padding: 28px 48px 80px; }
 .nav { align-items: center; display: flex; justify-content: space-between; }
-.brand { align-items: center; display: inline-flex; gap: 10px; font-size: 30px; font-weight: 800; letter-spacing: -0.07em; }
-.brand-mark { align-items: center; background: var(--violet); border-radius: 12px; color: white; display: inline-flex; font-size: 22px; height: 34px; justify-content: center; transform: rotate(-12deg); width: 34px; }
+.brand { align-items: center; display: inline-flex; }
+.brand-logo { display: block; height: auto; width: 142px; }
 .nav-note { color: var(--muted); font-size: 13px; letter-spacing: 0.02em; }
 .hero { align-items: center; display: grid; gap: 70px; grid-template-columns: minmax(0, 1fr) minmax(360px, 0.8fr); min-height: 650px; }
 .hero-copy { max-width: 600px; }
@@ -73,6 +73,7 @@ button:disabled { cursor: wait; opacity: .65; }
 
 @media (max-width: 800px) {
   .site-shell { padding: 22px 22px 60px; }
+  .brand-logo { width: 118px; }
   .hero { gap: 30px; grid-template-columns: 1fr; min-height: auto; padding: 90px 0 100px; }
   .hero-visual { height: 390px; }
   .photo-back, .photo-front { height: 320px; }
