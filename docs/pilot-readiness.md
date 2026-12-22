@@ -23,7 +23,9 @@ Preparar um JSONL local com uma linha por decisão e apenas este formato:
 {"actual":"match","predicted":"non_match"}
 ```
 
-Executar `npm run pilot:evaluate -- caminho/rotulado.jsonl`. O ficheiro de entrada permanece local e não deve ser versionado. A saída agrega TP/FP/TN/FN, precisão, recall, taxa de falso positivo e taxa de falso negativo. `null` significa denominador zero. Não usar os totais para alegar desempenho sem protocolo, amostra e revisão documentados.
+Pode acrescentar `"stratum":"S01"` para estratos previamente definidos. Aceitam-se apenas rótulos ASCII opacos com 1–32 caracteres (`A-Z`, `a-z`, dígitos, `_`, `-`), no máximo 20 por execução. Não usar idades exactas, nomes, iniciais, contactos, datas, locais raros ou categorias que permitam reidentificação. Combinar ou suprimir grupos pequenos antes de partilhar; a ferramenta não aplica limiar de supressão automaticamente. Se todos os registos tiverem estrato, cada linha tem exactamente três campos; não misturar formatos.
+
+Executar `npm run pilot:evaluate -- caminho/rotulado.jsonl`. O ficheiro permanece local e não deve ser versionado. A saída apresenta contagens/suporte e precisão, recall, FPR e FNR no agregado e por estrato. Precisão = TP/(TP+FP); recall = TP/(TP+FN); FPR = FP/(FP+TN); FNR = FN/(FN+TP). `null` indica denominador zero e impede aprovação dessa métrica. Precisão/recall dependem da prevalência da amostra; não comparar estratos sem considerar tamanho, incerteza e desenho amostral. Definir limites antes da avaliação; qualquer incumprimento ou amostra insuficiente resulta em NO-GO, nunca em limiar ajustado retrospectivamente. Não usar resultados como benchmark sem protocolo, amostra e revisão documentados.
 
 ## Go/no-go
 
