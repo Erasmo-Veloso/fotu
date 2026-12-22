@@ -28,11 +28,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
       - name: Install JavaScript dependencies
         run: npm ci
 
       - name: Install worker dependencies
-        run: python -m pip install -e "worker[dev]"
+        run: uv sync --locked --directory worker --extra dev
 
       - name: Lint application
         run: npm run lint
@@ -41,7 +46,7 @@ jobs:
         run: npm run typecheck
 
       - name: Lint worker
-        run: ruff check worker
+        run: uv run --locked --directory worker ruff check .
 
       - name: Test worker
-        run: pytest worker
+        run: uv run --locked --directory worker pytest

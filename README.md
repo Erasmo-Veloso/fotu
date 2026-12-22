@@ -27,7 +27,6 @@ O projecto está na fase de definição técnica e preparação do MVP. O primei
 
 ### Requisitos
 
-<<<<<<< HEAD
 - Node.js 22 ou superior e npm 11 ou superior
 - Docker com Docker Compose v2
 - Python 3.12 ou superior (para o worker)
@@ -64,33 +63,13 @@ A aplicação ficará disponível em `http://localhost:3000`. Para executar o wo
 PostgreSQL e Redis guardam os dados em volumes Docker. O volume S3Mock tenta conservar os ficheiros para desenvolvimento local, mas o S3Mock não garante que os dados possam ser reutilizados entre arranques; não o use como armazenamento durável. `docker compose down` mantém os volumes Docker e `docker compose down -v` remove-os, incluindo o volume S3Mock.
 
 ### Verificações
-=======
-- Node.js 22 ou superior e npm
-- Python 3.12 ou superior e pip (para o worker)
-
-### Instalação
-
-```bash
-npm ci
-python -m venv worker/.venv
-worker/.venv/bin/python -m pip install -e "worker[dev]"
-```
-
-### Verificações de qualidade
-
-Execute as mesmas verificações localmente antes de abrir ou actualizar um pull request:
->>>>>>> ff28998 (Add automated quality CI)
 
 ```bash
 npm run lint
 npm run typecheck
-<<<<<<< HEAD
 npm run build
-```
-=======
-ruff check worker
-pytest worker
+uv run --locked --directory worker ruff check .
+uv run --locked --directory worker pytest
 ```
 
-O GitHub Actions executa estas verificações em cada pull request para `main` e em cada push para `main`. Qualquer falha bloqueia a conclusão do workflow. O job instala as dependências JavaScript com `npm ci` e as dependências de desenvolvimento do worker com `pip install -e "worker[dev]"`; não necessita de serviços ou segredos externos.
->>>>>>> ff28998 (Add automated quality CI)
+O GitHub Actions executa estas verificações em cada pull request para `main` e em cada push para `main`. O job instala as dependências JavaScript com `npm ci` e sincroniza o worker com `uv.lock`; `--locked` faz o comando falhar se o lockfile estiver desactualizado. Não são necessários serviços ou segredos externos.
