@@ -36,6 +36,7 @@ Não há preço mensal verificado nem estimativa total neste ADR: faltam volume 
 ### Riscos e controlos
 
 - **Região/latência:** Cape Town pode não ser o caminho de rede mais rápido de Angola. Medir upload e galeria em redes móveis e fixas; reavaliar `eu-west-1` antes do piloto público.
+- **Transferência internacional e subcontratantes:** como a opção seleccionada aloja fotos e embeddings fora de Angola e envolve fornecedores/subcontratantes, uma revisão jurídica e de conformidade relativa aos requisitos angolanos aplicáveis à protecção de dados é condição de lançamento antes de qualquer piloto com dados reais e antes da produção. A revisão deve avaliar os fluxos e locais de tratamento, contratos e subcontratantes, notificações/autorizações eventualmente aplicáveis, salvaguardas e informação/consentimento dos titulares. Este ADR não conclui que a transferência é proibida nem substitui essa revisão. A Lei angolana n.º 22/11 inclui disposições sobre comunicação a subcontratado (art. 23.º) e transferência internacional (arts. 33.º e seguintes); confirmar interpretação e requisitos vigentes com assessoria qualificada e a autoridade competente.
 - **Disponibilidade e recuperação:** Single-AZ e cache sem HA aceitam interrupções de piloto. Fazer backups, testar restauração e definir RPO/RTO antes de guardar eventos comerciais.
 - **Custo:** egress de fotografias, NAT Gateway sempre ligado, logs, backups e capacidade mínima dos serviços podem exceder o compute. Usar alertas de orçamento e retenção curta; validar contas reais.
 - **Biometria:** embeddings e selfies são dados sensíveis. Aplicar consentimento, isolamento por evento, menor retenção, encriptação, permissões mínimas e eliminação verificável; avaliar obrigações legais aplicáveis em Angola antes de produção.
@@ -55,6 +56,7 @@ Multi-região, réplica de leitura, RDS Multi-AZ, cache HA, CDN, lifecycle/tieri
 - [AWS: Fargate pricing](https://aws.amazon.com/fargate/pricing/) — cobrança por recursos de vCPU/memória e duração, com variação regional.
 - [S3Mock README e licença](https://github.com/adobe/S3Mock) — servidor de subconjunto S3, Apache-2.0; persistência entre reinícios não é suportada como garantia.
 - [Redis OSS licensing](https://redis.io/legal/licenses/) e [PostgreSQL licence](https://www.postgresql.org/about/licence/) — licenças dos projectos; não equivalem aos termos dos serviços geridos.
+- [Agência de Protecção de Dados de Angola: Lei n.º 22/11, de 17 de Junho](https://apd.ao/fotos/frontend_1/editor2/110617_lei_22-11_de_17_junho-proteccao_dados_pessoais.pdf) — referência para revisão dos requisitos sobre subcontratantes e transferências internacionais; não constitui parecer sobre a aplicação ao Fotu.
 
 ## Arquitectura resultante
 
