@@ -31,14 +31,14 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="hero-visual" aria-label="Pré-visualização de fotografias organizadas pela Fotu">
-          <div className="photo photo-back" />
-          <div className="photo photo-front">
-            <div className="photo-label">encontrámos<br /><strong>o seu momento</strong></div>
-            <div className="photo-sun" />
-            <div className="photo-person" />
+        <div className="hero-visual" aria-label="Momentos de eventos organizados pela Fotu">
+          <div className="photo-stack">
+            <Image className="photo-card photo-card-back" src="/hero-conference.png" alt="Fotógrafa num evento profissional" width={1024} height={1536} />
+            <Image className="photo-card photo-card-middle" src="/hero-graduation.png" alt="Família a celebrar uma graduação" width={1024} height={1536} />
+            <Image className="photo-card photo-card-front" src="/hero-wedding.png" alt="Amigos a celebrar num casamento" width={1024} height={1536} priority />
+            <span className="photo-label">encontrámos<br /><strong>o seu momento</strong></span>
+            <span className="floating-pill">✦ 24 fotografias suas</span>
           </div>
-          <span className="floating-pill">✦ 24 fotografias suas</span>
         </div>
       </section>
 

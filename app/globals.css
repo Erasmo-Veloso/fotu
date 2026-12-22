@@ -32,16 +32,15 @@ h1 { font-size: clamp(48px, 6vw, 82px); letter-spacing: -0.075em; line-height: 0
 .button-primary { background: var(--ink); color: white; }
 .button-primary span { color: #bcaeff; margin-left: 12px; }
 .trust-note { color: var(--muted); font-size: 12px; max-width: 160px; }
-.hero-visual { height: 490px; position: relative; }
-.photo { border-radius: 24px; position: absolute; }
-.photo-back { background: #d7d0f7; height: 390px; right: 12%; rotate: 9deg; top: 50px; width: 72%; }
-.photo-front { background: #b9a5ff; box-shadow: 0 30px 60px #7655ff26; height: 390px; overflow: hidden; right: 20%; rotate: -5deg; top: 28px; width: 72%; }
-.photo-front::after { background: linear-gradient(140deg, #f8d4a9 0 30%, #e9947f 30% 60%, #553c76 60%); bottom: -5%; content: ""; height: 55%; left: -5%; opacity: .9; position: absolute; rotate: -7deg; width: 120%; }
-.photo-label { background: #fffdf8; border-radius: 10px; color: var(--ink); font-size: 10px; left: 22px; line-height: 1.2; padding: 9px 11px; position: absolute; top: 22px; transform: rotate(-3deg); z-index: 2; }
+.hero-visual { height: 560px; position: relative; }
+.photo-stack { height: 100%; position: relative; }
+.photo-card { border: 8px solid var(--paper); border-radius: 28px; box-shadow: 0 26px 70px #11111122; object-fit: cover; position: absolute; }
+.photo-card-back { height: 430px; right: 4%; top: 76px; transform: rotate(9deg); width: 61%; }
+.photo-card-middle { height: 450px; right: 22%; top: 46px; transform: rotate(3deg); width: 61%; }
+.photo-card-front { height: 470px; right: 36%; top: 18px; transform: rotate(-6deg); width: 61%; }
+.photo-label { background: #fffdf8; border-radius: 12px; color: var(--ink); font-size: 11px; left: 6%; line-height: 1.2; padding: 12px 14px; position: absolute; top: 46px; transform: rotate(-8deg); z-index: 3; }
 .photo-label strong { font-size: 15px; letter-spacing: -0.06em; }
-.photo-sun { background: #ffd76f; border-radius: 50%; height: 150px; opacity: .9; position: absolute; right: 8%; top: 24%; width: 150px; }
-.photo-person { background: #3a275d; border-radius: 50% 50% 8px 8px; bottom: 18%; height: 190px; left: 38%; position: absolute; width: 125px; z-index: 1; }
-.floating-pill { background: white; border-radius: 999px; bottom: 58px; box-shadow: 0 12px 30px #11111116; font-size: 13px; font-weight: 700; padding: 14px 18px; position: absolute; right: 2%; }
+.floating-pill { background: white; border-radius: 999px; bottom: 42px; box-shadow: 0 12px 30px #11111116; font-size: 13px; font-weight: 700; padding: 14px 18px; position: absolute; right: 0; z-index: 4; }
 .process { border-top: 1px solid var(--line); padding-top: 70px; }
 .section-heading { align-items: end; display: flex; justify-content: space-between; }
 h2 { font-size: clamp(34px, 4vw, 54px); letter-spacing: -0.07em; line-height: 1; margin-bottom: 0; }
@@ -75,10 +74,13 @@ button:disabled { cursor: wait; opacity: .65; }
   .site-shell { padding: 22px 22px 60px; }
   .brand-logo { width: 118px; }
   .hero { gap: 30px; grid-template-columns: 1fr; min-height: auto; padding: 90px 0 100px; }
-  .hero-visual { height: 390px; }
-  .photo-back, .photo-front { height: 320px; }
-  .photo-person { height: 150px; width: 100px; }
-  .photo-sun { height: 110px; width: 110px; }
+  .hero-visual { height: 430px; }
+  .photo-card { border-width: 6px; border-radius: 22px; }
+  .photo-card-back { height: 330px; right: 0; top: 64px; width: 62%; }
+  .photo-card-middle { height: 350px; right: 18%; top: 38px; width: 62%; }
+  .photo-card-front { height: 370px; right: 34%; top: 12px; width: 62%; }
+  .photo-label { left: 3%; top: 34px; }
+  .floating-pill { bottom: 10px; right: 0; }
   .steps { grid-template-columns: 1fr; }
   .section-heading { align-items: start; flex-direction: column; gap: 18px; }
 }
