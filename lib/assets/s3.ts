@@ -1,5 +1,6 @@
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { uploadPostConditions, type ObjectInspector, type UploadSigner } from "./handlers";
 
 const client = new S3Client({
@@ -9,6 +10,9 @@ const client = new S3Client({
   credentials: process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY ? { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } : undefined,
 });
 function bucket() { if (!process.env.S3_BUCKET) throw new Error("S3_BUCKET is required"); return process.env.S3_BUCKET; }
+export async function createTemporaryDownloadUrl(key: string) {
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: 60 });
+}
 export const s3UploadSigner: UploadSigner = {
   async signPost({ key, contentType }) {
     return createPresignedPost(client, { Bucket: bucket(), Key: key, Expires: 300, Fields: { "Content-Type": contentType }, Conditions: uploadPostConditions(contentType) });
