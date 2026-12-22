@@ -1,15 +1,32 @@
 import { randomUUID } from "node:crypto";
 
 export const MAX_ASSET_SIZE_BYTES = 10 * 1024 * 1024;
-const IMAGE_TYPES: Record<string, string> = {
+export function uploadPostConditions(contentType: string): Array<["content-length-range", number, number] | ["eq", string, string]> {
+  return [["content-length-range", 1, MAX_ASSET_SIZE_BYTES], ["eq", "$Content-Type", contentType]];
+}
+export const IMAGE_TYPES: Record<string, string> = {
   ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
 };
 export type AssetStore = {
   ownsEvent(accountId: string, eventPublicId: string): Promise<{ id: string } | null>;
   create(input: { accountId: string; eventId: string; objectKey: string; contentType: string; sizeBytes: number }): Promise<{ publicId: string }>;
+  findForCompletion(accountId: string, eventPublicId: string, assetPublicId: string): Promise<{ id: string; objectKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" } | null>;
+  setStatus(assetId: string, status: "uploaded" | "rejected"): Promise<void>;
 };
-export type UploadSigner = { signPut(input: { key: string; contentType: string; sizeBytes: number }): Promise<string> };
+export type UploadSigner = { signPost(input: { key: string; contentType: string }): Promise<{ url: string; fields: Record<string, string> }> };
+export type ObjectInspector = {
+  inspect(key: string): Promise<{ sizeBytes: number; prefix: Uint8Array } | null>;
+  delete(key: string): Promise<void>;
+};
 type Account = { id: string } | null;
+
+export function detectImageType(bytes: Uint8Array): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return "image/png";
+  if (bytes.length >= 6 && (new TextDecoder().decode(bytes.subarray(0, 6)) === "GIF87a" || new TextDecoder().decode(bytes.subarray(0, 6)) === "GIF89a")) return "image/gif";
+  if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
 
 export function createUploadUrlHandler(getAccount: () => Promise<Account>, store: AssetStore, signer: UploadSigner) {
   return async function POST(request: Request, eventPublicId: string): Promise<Response> {
@@ -28,7 +45,27 @@ export function createUploadUrlHandler(getAccount: () => Promise<Account>, store
     if (!event) return Response.json({ error: "Evento não encontrado." }, { status: 404 });
     const key = `events/${event.id}/${randomUUID()}${extension}`;
     const asset = await store.create({ accountId: account.id, eventId: event.id, objectKey: key, contentType, sizeBytes: sizeBytes as number });
-    const uploadUrl = await signer.signPut({ key, contentType, sizeBytes: sizeBytes as number });
-    return Response.json({ asset_id: asset.publicId, upload_url: uploadUrl, method: "PUT", headers: { "Content-Type": contentType }, expires_in: 300 }, { status: 201 });
+    const upload = await signer.signPost({ key, contentType });
+    return Response.json({ asset_id: asset.publicId, upload_url: upload.url, method: "POST", fields: upload.fields, expires_in: 300 }, { status: 201 });
+  };
+}
+
+export function createCompleteUploadHandler(getAccount: () => Promise<Account>, store: AssetStore, inspector: ObjectInspector) {
+  return async function POST(_request: Request, eventPublicId: string, assetPublicId: string): Promise<Response> {
+    const account = await getAccount();
+    if (!account) return Response.json({ error: "Autenticação necessária." }, { status: 401 });
+    const asset = await store.findForCompletion(account.id, eventPublicId, assetPublicId);
+    if (!asset) return Response.json({ error: "Asset não encontrado." }, { status: 404 });
+    if (asset.status === "uploaded") return Response.json({ status: "uploaded" });
+    if (asset.status === "rejected") return Response.json({ error: "Upload inválido." }, { status: 422 });
+    const object = await inspector.inspect(asset.objectKey);
+    const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && detectImageType(object.prefix) === asset.contentType;
+    if (!valid) {
+      if (object) await inspector.delete(asset.objectKey);
+      await store.setStatus(asset.id, "rejected");
+      return Response.json({ error: "Upload inválido." }, { status: 422 });
+    }
+    await store.setStatus(asset.id, "uploaded");
+    return Response.json({ status: "uploaded" });
   };
 }

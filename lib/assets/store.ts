@@ -10,4 +10,11 @@ export const assetStore: AssetStore = {
     const result = await pool.query("INSERT INTO assets (account_id, event_id, object_key, content_type, size_bytes) VALUES ($1, $2, $3, $4, $5) RETURNING public_id", [input.accountId, input.eventId, input.objectKey, input.contentType, input.sizeBytes]);
     return { publicId: result.rows[0].public_id as string };
   },
+  async findForCompletion(accountId, eventPublicId, assetPublicId) {
+    const result = await pool.query("SELECT a.id, a.object_key AS \"objectKey\", a.content_type AS \"contentType\", a.status FROM assets a JOIN events e ON e.id = a.event_id WHERE a.account_id = $1 AND e.account_id = $1 AND e.public_id = $2 AND a.public_id = $3", [accountId, eventPublicId, assetPublicId]);
+    return (result.rows[0] as { id: string; objectKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" } | undefined) ?? null;
+  },
+  async setStatus(assetId, status) {
+    await pool.query("UPDATE assets SET status = $2 WHERE id = $1 AND status = 'pending'", [assetId, status]);
+  },
 };

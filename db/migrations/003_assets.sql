@@ -6,7 +6,7 @@ CREATE TABLE assets (
   object_key text NOT NULL UNIQUE,
   content_type text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
   size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'uploaded')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'uploaded', 'rejected')),
   is_public boolean NOT NULL DEFAULT false CHECK (is_public = false),
   created_at timestamptz NOT NULL DEFAULT now()
 );
