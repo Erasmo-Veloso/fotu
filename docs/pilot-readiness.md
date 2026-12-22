@@ -23,7 +23,7 @@ Preparar um JSONL local com uma linha por decisão e apenas este formato:
 {"actual":"match","predicted":"non_match"}
 ```
 
-Pode acrescentar `"stratum":"S01"` para estratos previamente definidos. Aceitam-se apenas rótulos ASCII opacos com 1–32 caracteres (`A-Z`, `a-z`, dígitos, `_`, `-`), no máximo 20 por execução. Não usar idades exactas, nomes, iniciais, contactos, datas, locais raros ou categorias que permitam reidentificação. Combinar ou suprimir grupos pequenos antes de partilhar; a ferramenta não aplica limiar de supressão automaticamente. Se todos os registos tiverem estrato, cada linha tem exactamente três campos; não misturar formatos.
+Pode acrescentar `"stratum":"group_01"` a `group_20`, depois de mapear localmente as categorias autorizadas para códigos opacos. A ferramenta só aceita esse vocabulário e converte-o em `s001`…`s020`; nunca inclui o valor fornecido na saída. O mapa e o ficheiro de entrada ficam no local restrito e não são partilhados nem versionados. Não mapear nomes, emails, contactos, datas, idades exactas ou categorias raras; a validação rejeita nomes/emails pela regra fechada de códigos. Combinar ou suprimir grupos pequenos antes de partilhar; a ferramenta não aplica limiar de supressão automaticamente. Se todos os registos tiverem estrato, cada linha tem exactamente três campos; não misturar formatos.
 
 Executar `npm run pilot:evaluate -- caminho/rotulado.jsonl`. O ficheiro permanece local e não deve ser versionado. A saída apresenta contagens/suporte e precisão, recall, FPR e FNR no agregado e por estrato. Precisão = TP/(TP+FP); recall = TP/(TP+FN); FPR = FP/(FP+TN); FNR = FN/(FN+TP). `null` indica denominador zero e impede aprovação dessa métrica. Precisão/recall dependem da prevalência da amostra; não comparar estratos sem considerar tamanho, incerteza e desenho amostral. Definir limites antes da avaliação; qualquer incumprimento ou amostra insuficiente resulta em NO-GO, nunca em limiar ajustado retrospectivamente. Não usar resultados como benchmark sem protocolo, amostra e revisão documentados.
 
@@ -40,7 +40,7 @@ Executar `npm run pilot:evaluate -- caminho/rotulado.jsonl`. O ficheiro permanec
 
 ## Deploy reproduzível
 
-Fixar commit, Node/npm e dependências via lockfile; construir imagem imutável, guardar digest, configurar por ambiente sem segredos no repositório e promover o mesmo artefacto após aprovação. Aplicar migrações compatíveis, readiness/liveness, health check, rollback para digest anterior e registo de operador/data. Antes de promover: lint, typecheck, testes, verificação de segredos, proveniência do modelo, configuração de privacidade, backup/restore e checklist de go/no-go. Deploy familiar deve ser isolado, limitado e reversível; não habilitar tráfego real por defeito.
+Fixar commit, Node/npm e dependências via lockfile; construir imagem imutável, guardar digest, configurar por ambiente sem segredos no repositório e promover o mesmo artefacto após aprovação. `/api/health` é apenas liveness do processo web: não verifica base de dados, cache ou worker e nunca constitui prova de readiness nem aprovação do piloto. Aplicar migrações compatíveis, verificações de dependências separadas, rollback para digest anterior e registo de operador/data. Antes de promover: lint, typecheck, testes, verificação de segredos, proveniência do modelo, configuração de privacidade, backup/restore e checklist de go/no-go. Deploy familiar deve ser isolado, limitado e reversível; não habilitar tráfego real por defeito.
 
 ## Melhorias priorizadas após o piloto
 

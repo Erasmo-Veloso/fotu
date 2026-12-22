@@ -14,7 +14,7 @@
 - [ ] Revisão humana para inconclusivos; nenhum uso adverso automático.
 - [ ] Monitorizar disponibilidade, latência, falhas, inconclusivos e incidentes sem dados pessoais.
 - [ ] Pausar perante incidente, consentimento incerto, falha de integridade ou qualidade fora do limite.
-- [ ] Executar `HEALTH_URL=... scripts/check-health.sh` e `node scripts/check-metrics.mjs <métricas-agregadas.json> <limites-aprovados.json>`; exemplos de limites não são aprovação.
+- [ ] Executar `HEALTH_URL=... scripts/check-health.sh` como liveness apenas; verificar DB, cache e worker separadamente e registar cada um. Health 200 não é readiness nem GO. Executar `node scripts/check-metrics.mjs <métricas-agregadas.json> <limites-aprovados.json>`; exemplos de limites não são aprovação.
 - [ ] Confirmar allowlist de logs: `printf '%s\\n' '{"event":"pilot_check","status":"ok","service":"web","version":"<commit>"}' | node scripts/redacted-log.mjs`; campo PII deve falhar.
 - [ ] Registar comando, UTC, função do operador, versão/digest e referência restrita sem copiar payloads.
 

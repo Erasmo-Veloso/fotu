@@ -14,6 +14,8 @@ const required = {
   'Dockerfile': ['npm ci', 'NODE_BASE', '@sha256:'],
   'worker/Dockerfile': ['uv sync --locked', 'PYTHON_BASE', '@sha256:'],
   'scripts/verify-backup.sh': ['pg_dump', 'pg_restore'],
+  'scripts/validate-restore-target.mjs': ['fotu_restore_check', 'localhost'],
+  'scripts/test-backup-restore-safety.sh': ['YES_DROP_PUBLIC_SCHEMA', 'evil.example'],
   'scripts/check-health.sh': ['HEALTH_URL', 'curl'],
   'scripts/check-metrics.mjs': ['error_rate', 'inconclusive_rate', 'latency_p95_ms'],
   'scripts/redacted-log.mjs': ['allowed', 'disallowed field']
@@ -32,10 +34,10 @@ try {
     return spawnSync(process.execPath, ['scripts/evaluate-pilot.mjs', input], { encoding: 'utf8' });
   };
   let result = await run([
-    '{"actual":"match","predicted":"match","stratum":"S01"}',
-    '{"actual":"match","predicted":"non_match","stratum":"S01"}',
-    '{"actual":"non_match","predicted":"match","stratum":"S02"}',
-    '{"actual":"non_match","predicted":"non_match","stratum":"S02"}'
+    '{"actual":"match","predicted":"match","stratum":"group_01"}',
+    '{"actual":"match","predicted":"non_match","stratum":"group_01"}',
+    '{"actual":"non_match","predicted":"match","stratum":"group_02"}',
+    '{"actual":"non_match","predicted":"non_match","stratum":"group_02"}'
   ].join('\n'));
   assert.equal(result.status, 0, result.stderr);
   const metrics = JSON.parse(result.stdout);
@@ -43,14 +45,17 @@ try {
   assert.deepEqual(metrics.pooled.counts, { tp: 1, fp: 1, tn: 1, fn: 1 });
   assert.equal(metrics.pooled.precision, 0.5);
   assert.equal(metrics.pooled.recall, 0.5);
-  assert.equal(metrics.strata.S01.n, 2);
-  assert.equal(metrics.strata.S02.counts.fp, 1);
-  for (const invalid of ['{"actual":"match","predicted":"match","stratum":"Alice Smith"}', '{"actual":"match","predicted":"match","email":"x"}', '{"actual":"maybe","predicted":"match"}', '{']) {
+  assert.equal(metrics.strata.s001.n, 2);
+  assert.equal(metrics.strata.s002.counts.fp, 1);
+  assert.ok(!result.stdout.includes('group_01') && !result.stdout.includes('group_02'));
+  for (const invalid of ['{"actual":"match","predicted":"match","stratum":"Alice"}', '{"actual":"match","predicted":"match","stratum":"alice@example.com"}', '{"actual":"match","predicted":"match","email":"x"}', '{"actual":"maybe","predicted":"match"}', '{']) {
     result = await run(invalid);
     assert.equal(result.status, 2, `malformed input unexpectedly accepted: ${invalid}`);
   }
-  result = await run('{"actual":"match","predicted":"match"}\n{"actual":"non_match","predicted":"non_match","stratum":"S1"}');
+  result = await run('{"actual":"match","predicted":"match"}\n{"actual":"non_match","predicted":"non_match","stratum":"group_01"}');
   assert.equal(result.status, 2, 'mixed stratified/unstratified rows must fail');
+  result = spawnSync('sh', ['scripts/test-backup-restore-safety.sh'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
 } finally { await rm(temp, { recursive: true, force: true }); }
 
 console.log(`Pilot package validated: ${Object.keys(required).length} safeguards/artifacts and pooled, stratified, malformed-input metric cases. No pilot results generated.`);

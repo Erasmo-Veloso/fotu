@@ -2,7 +2,7 @@
 // Aggregate binary decisions only. Never accept biometric or participant identifiers.
 import { readFile } from 'node:fs/promises';
 
-const LABEL = /^[A-Za-z0-9_-]{1,32}$/;
+const LABEL = /^group_(0[1-9]|1[0-9]|20)$/;
 const EMPTY = () => ({ tp: 0, fp: 0, tn: 0, fn: 0 });
 const ratio = (n, d) => d ? n / d : null;
 function summarize(counts) {
@@ -22,7 +22,7 @@ function validateRow(row, line) {
   if (!['match', 'non_match'].includes(row.actual) || !['match', 'non_match'].includes(row.predicted))
     throw new Error(`line ${line}: actual and predicted must be match|non_match`);
   if ('stratum' in row && (typeof row.stratum !== 'string' || !LABEL.test(row.stratum)))
-    throw new Error(`line ${line}: stratum must be an opaque 1-32 character ASCII label [A-Za-z0-9_-]`);
+    throw new Error(`line ${line}: stratum must be a pre-mapped group_01..group_20 code; names and identifiers are not accepted`);
 }
 
 const path = process.argv[2];
@@ -46,10 +46,11 @@ try {
     const key = row.actual === 'match' ? (row.predicted === 'match' ? 'tp' : 'fn') : (row.predicted === 'match' ? 'fp' : 'tn');
     pooled[key]++;
     if ('stratum' in row) {
-      if (!strata.has(row.stratum) && strata.size >= 20) throw new Error(`line ${i + 1}: maximum 20 strata exceeded`);
-      const counts = strata.get(row.stratum) ?? EMPTY();
+      const sourceIndex = Number(row.stratum.slice('group_'.length));
+      const label = `s${String(sourceIndex).padStart(3, '0')}`;
+      const counts = strata.get(label) ?? EMPTY();
       counts[key]++;
-      strata.set(row.stratum, counts);
+      strata.set(label, counts);
     }
   }
   console.log(JSON.stringify({ pooled: summarize(pooled), strata: Object.fromEntries([...strata].sort(([a], [b]) => a.localeCompare(b)).map(([label, counts]) => [label, summarize(counts)])), note: 'Aggregates only; null means denominator zero. No benchmark or production result is implied.' }, null, 2));
