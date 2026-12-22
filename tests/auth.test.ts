@@ -65,6 +65,13 @@ describe("authentication handlers and protected access", () => {
     assert.deepEqual(await capped.json(), { error: "E-mail ou palavra-passe incorrectos." });
     assert.equal(compared, 2);
   });
+  it("isolates aggregate caps between client keys", async () => {
+    const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 20, 1);
+    assert.equal(await limiter.allowAggregate("198.51.100.10"), true);
+    assert.equal(await limiter.allowAggregate("198.51.100.10"), false);
+    assert.equal(await limiter.allowAggregate("203.0.113.20"), true);
+    assert.equal(await limiter.allowAggregate("203.0.113.20"), false);
+  });
   it("returns the same client-cap response for known and unknown emails", async () => {
     async function run(firstKnown: boolean) {
       const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 20, 1);

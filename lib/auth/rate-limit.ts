@@ -11,7 +11,7 @@ export class InMemoryLoginRateLimiter implements LoginRateLimiter {
   private operations = 0;
   constructor(private readonly limit = LOGIN_LIMIT, private readonly windowMs = LOGIN_WINDOW_MS, private readonly now = () => Date.now(), private readonly maxBuckets = 10_000, private readonly aggregateLimit = AGGREGATE_LOGIN_LIMIT) {}
   get bucketCount() { return this.attempts.size; }
-  async allowAggregate(clientKey: string): Promise<boolean> { return this.increment(["aggregate:login"], this.aggregateLimit); }
+  async allowAggregate(clientKey: string): Promise<boolean> { return this.increment([`aggregate:login:${clientKey.trim().toLowerCase()}`], this.aggregateLimit); }
   async allow(keys: string[]): Promise<boolean> { return this.increment(keys, this.limit); }
   private async increment(keys: string[], limit: number): Promise<boolean> {
     const time = this.now();
@@ -43,7 +43,7 @@ export class InMemoryLoginRateLimiter implements LoginRateLimiter {
 const REDIS_SCRIPT = `local count = redis.call('INCR', KEYS[1])\nif count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end\nreturn count`;
 export class RedisLoginRateLimiter implements LoginRateLimiter {
   constructor(private readonly client: RedisClientType, private readonly limit = LOGIN_LIMIT, private readonly windowMs = LOGIN_WINDOW_MS, private readonly aggregateLimit = AGGREGATE_LOGIN_LIMIT) {}
-  async allowAggregate(clientKey: string): Promise<boolean> { return this.increment(["aggregate:login"], this.aggregateLimit); }
+  async allowAggregate(clientKey: string): Promise<boolean> { return this.increment([`aggregate:login:${clientKey.trim().toLowerCase()}`], this.aggregateLimit); }
   async allow(keys: string[]): Promise<boolean> { return this.increment(keys, this.limit); }
   private async increment(keys: string[], limit: number): Promise<boolean> {
     if (!this.client.isOpen) await this.client.connect();
