@@ -36,12 +36,13 @@ export function createLoginHandler(deps: LoginDependencies) {
       if (!(await deps.rateLimiter.allowAggregate(clientKey))) {
         return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
       }
-      allowed = await deps.rateLimiter.allow([`email:${normalizedEmail}`]);
+      allowed = await deps.rateLimiter.allow([`client-email:${clientKey.trim().toLowerCase()}:${normalizedEmail}`]);
+      if (!allowed) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
       account = await deps.findAccount(normalizedEmail);
     }
     catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
     const matches = await deps.comparePassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);
-    if (!account || !matches) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: allowed ? 401 : 429 });
+    if (!account || !matches) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 401 });
     await deps.createSession(account.id);
     return Response.json({ ok: true });
   };

@@ -44,14 +44,14 @@ describe("authentication handlers and protected access", () => {
   it("limits repeated failed login attempts while preserving generic responses", async () => {
     let compared = 0;
     const limiter = new InMemoryLoginRateLimiter(2, 60_000, () => 1_000);
-    const login = createLoginHandler({ rateLimiter: limiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
+    const login = createLoginHandler({ rateLimiter: limiter, isProduction: true, trustedClientIpHeader: "x-real-ip", findAccount: async () => null, createSession: async () => {}, comparePassword: async () => { compared += 1; return false; } });
     const makeRequest = (forwarded: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": forwarded, "x-forwarded-for": forwarded }, body: JSON.stringify({ email: "same@example.test", password: "guess" }) });
     assert.equal((await login(makeRequest("192.0.2.4"))).status, 401);
     assert.equal((await login(makeRequest("192.0.2.4"))).status, 401);
-    const limited = await login(makeRequest("203.0.113.99"));
+    const limited = await login(makeRequest("192.0.2.4"));
     assert.equal(limited.status, 429);
     assert.deepEqual(await limited.json(), { error: "E-mail ou palavra-passe incorrectos." });
-    assert.equal(compared, 3);
+    assert.equal(compared, 2);
   });
   it("caps aggregate bcrypt work when attackers vary email addresses", async () => {
     const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 10, 2);
@@ -100,24 +100,44 @@ describe("authentication handlers and protected access", () => {
     assert.equal(knownFirst.compared, 1);
     assert.equal(unknownFirst.compared, 1);
   });
-  it("allows valid credentials after the failed-attempt threshold", async () => {
+  it("blocks an exhausted client/email pair before bcrypt", async () => {
     const account = { id: "known-account", email: "photographer@example.test", password_hash: "known-hash" };
     const limiter = new InMemoryLoginRateLimiter(1, 60_000, () => 1_000);
     let sessionsCreated = 0;
+    let compared = 0;
     const login = createLoginHandler({
       rateLimiter: limiter,
+      isProduction: true,
+      trustedClientIpHeader: "x-real-ip",
       findAccount: async () => account,
       createSession: async () => { sessionsCreated += 1; },
-      comparePassword: async (password) => password === "correct-password",
+      comparePassword: async (password) => { compared += 1; return password === "correct-password"; },
     });
-    const request = (password: string) => new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: account.email, password }) });
-    assert.equal((await login(request("wrong-one"))).status, 401);
-    const throttledFailure = await login(request("wrong-two"));
-    assert.equal(throttledFailure.status, 429);
-    assert.deepEqual(await throttledFailure.json(), { error: "E-mail ou palavra-passe incorrectos." });
-    const validLogin = await login(request("correct-password"));
-    assert.equal(validLogin.status, 200);
-    assert.equal(sessionsCreated, 1);
+    const request = (ip: string, password: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": ip }, body: JSON.stringify({ email: account.email, password }) });
+    assert.equal((await login(request("198.51.100.10", "wrong"))).status, 401);
+    const blockedValid = await login(request("198.51.100.10", "correct-password"));
+    assert.equal(blockedValid.status, 429);
+    assert.deepEqual(await blockedValid.json(), { error: "E-mail ou palavra-passe incorrectos." });
+    assert.equal(compared, 1);
+    assert.equal(sessionsCreated, 0);
+  });
+  it("allows another client to attempt the same email independently", async () => {
+    const account = { id: "known-account", email: "photographer@example.test", password_hash: "known-hash" };
+    const limiter = new InMemoryLoginRateLimiter(1, 60_000, () => 1_000);
+    let compared = 0;
+    const login = createLoginHandler({
+      rateLimiter: limiter,
+      isProduction: true,
+      trustedClientIpHeader: "x-real-ip",
+      findAccount: async () => account,
+      createSession: async () => {},
+      comparePassword: async (password) => { compared += 1; return password === "correct-password"; },
+    });
+    const request = (ip: string, password: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": ip }, body: JSON.stringify({ email: account.email, password }) });
+    assert.equal((await login(request("198.51.100.10", "wrong"))).status, 401);
+    assert.equal((await login(request("198.51.100.10", "correct-password"))).status, 429);
+    assert.equal((await login(request("203.0.113.20", "correct-password"))).status, 200);
+    assert.equal(compared, 2);
   });
   it("ignores spoofed forwarding headers by default and enforces the stable email bucket", async () => {
     delete process.env.FOTU_TRUSTED_CLIENT_IP_HEADER;
