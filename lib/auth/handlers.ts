@@ -9,6 +9,8 @@ type LoginDependencies = {
   createSession(accountId: string): Promise<void>;
   comparePassword(password: string, hash: string): Promise<boolean>;
   rateLimiter: LoginRateLimiter;
+  isProduction?: boolean;
+  trustedClientIpHeader?: string;
 };
 
 export function createLoginHandler(deps: LoginDependencies) {
@@ -18,20 +20,24 @@ export function createLoginHandler(deps: LoginDependencies) {
     const { email, password } = (body ?? {}) as { email?: unknown; password?: unknown };
     if (typeof email !== "string" || typeof password !== "string" || password.length > 1024) return Response.json({ error: "Credenciais inválidas." }, { status: 400 });
     const normalizedEmail = email.trim().toLowerCase();
-    const rateLimitKeys = [`email:${normalizedEmail}`];
-    const trustedIpHeader = process.env.FOTU_TRUSTED_CLIENT_IP_HEADER?.toLowerCase();
-    if (trustedIpHeader === "x-real-ip") {
-      const trustedIp = request.headers.get(trustedIpHeader)?.trim();
-      if (trustedIp) rateLimitKeys.push(`ip:${trustedIp}`);
+    const isProduction = deps.isProduction ?? process.env.NODE_ENV === "production";
+    const trustedIpHeader = (deps.trustedClientIpHeader ?? process.env.FOTU_TRUSTED_CLIENT_IP_HEADER)?.toLowerCase();
+    if (isProduction && trustedIpHeader !== "x-real-ip") {
+      return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 });
     }
+    const proxyIp = trustedIpHeader === "x-real-ip" ? request.headers.get("x-real-ip")?.trim() : undefined;
+    if (isProduction && !proxyIp) {
+      return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 });
+    }
+    const clientKey = proxyIp || "local:bounded-fallback";
     let allowed: boolean;
     let account: Account | null;
     try {
-      allowed = await deps.rateLimiter.allow(rateLimitKeys);
-      account = await deps.findAccount(normalizedEmail);
-      if (!account && !(await deps.rateLimiter.allowAggregate())) {
+      if (!(await deps.rateLimiter.allowAggregate(clientKey))) {
         return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
       }
+      allowed = await deps.rateLimiter.allow([`email:${normalizedEmail}`]);
+      account = await deps.findAccount(normalizedEmail);
     }
     catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
     const matches = await deps.comparePassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);

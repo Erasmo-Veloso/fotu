@@ -24,7 +24,7 @@ describe("auth primitives", () => {
 describe("authentication handlers and protected access", () => {
   it("performs bcrypt comparison against a dummy hash for an unknown email", async () => {
     let comparedHash = "";
-    const login = createLoginHandler({ rateLimiter: { allow: async () => true, allowAggregate: async () => true }, findAccount: async () => null, createSession: async () => assert.fail("must not create a session"), comparePassword: async (_password, hash) => { comparedHash = hash; return false; } });
+    const login = createLoginHandler({ rateLimiter: { allow: async () => true, allowAggregate: async (_clientKey: string) => true }, findAccount: async () => null, createSession: async () => assert.fail("must not create a session"), comparePassword: async (_password, hash) => { comparedHash = hash; return false; } });
     const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "missing@example.test", password: "guess" }) }));
     assert.equal(response.status, 401);
     assert.equal(comparedHash, DUMMY_PASSWORD_HASH);
@@ -32,7 +32,7 @@ describe("authentication handlers and protected access", () => {
   it("logs in a valid account and rejects an incorrect password", async () => {
     let createdFor = "";
     const user = { id: "account-1", email: "photo@example.test", password_hash: "stored-hash" };
-    const login = createLoginHandler({ rateLimiter: { allow: async () => true, allowAggregate: async () => true }, findAccount: async () => user, createSession: async (id) => { createdFor = id; }, comparePassword: async (password, hash) => password === "secret" && hash === user.password_hash });
+    const login = createLoginHandler({ rateLimiter: { allow: async () => true, allowAggregate: async (_clientKey: string) => true }, findAccount: async () => user, createSession: async (id) => { createdFor = id; }, comparePassword: async (password, hash) => password === "secret" && hash === user.password_hash });
     const denied = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: user.email, password: "wrong" }) }));
     assert.equal(denied.status, 401);
     assert.equal(createdFor, "");
@@ -65,24 +65,33 @@ describe("authentication handlers and protected access", () => {
     assert.deepEqual(await capped.json(), { error: "E-mail ou palavra-passe incorrectos." });
     assert.equal(compared, 2);
   });
-  it("allows a known account after the aggregate unknown-email cap", async () => {
-    const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 20, 1);
-    const account = { id: "known", email: "known@example.test", password_hash: "known-hash" };
-    let compared = 0;
-    let sessionsCreated = 0;
-    const login = createLoginHandler({
-      rateLimiter: limiter,
-      findAccount: async (email) => email === account.email ? account : null,
-      createSession: async () => { sessionsCreated += 1; },
-      comparePassword: async (password, hash) => { compared += 1; return password === "correct" && hash === account.password_hash; },
-    });
-    const request = (email: string, password: string) => new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
-    assert.equal((await login(request("missing@example.test", "guess"))).status, 401);
-    assert.equal((await login(request("another-missing@example.test", "guess"))).status, 429);
-    assert.equal(compared, 1);
-    assert.equal((await login(request(account.email, "correct"))).status, 200);
-    assert.equal(compared, 2);
-    assert.equal(sessionsCreated, 1);
+  it("returns the same client-cap response for known and unknown emails", async () => {
+    async function run(firstKnown: boolean) {
+      const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 20, 1);
+      const account = { id: "known", email: "known@example.test", password_hash: "known-hash" };
+      let compared = 0;
+      const login = createLoginHandler({
+        rateLimiter: limiter,
+        isProduction: true,
+        trustedClientIpHeader: "x-real-ip",
+        findAccount: async (email) => email === account.email ? account : null,
+        createSession: async () => {},
+        comparePassword: async (password, hash) => { compared += 1; return password === "correct" && hash === account.password_hash; },
+      });
+      const request = (email: string, password: string) => new Request("http://localhost/api/auth/login", { method: "POST", headers: { "x-real-ip": "198.51.100.8" }, body: JSON.stringify({ email, password }) });
+      const first = firstKnown ? await login(request(account.email, "correct")) : await login(request("missing@example.test", "guess"));
+      const second = firstKnown ? await login(request("missing@example.test", "guess")) : await login(request(account.email, "correct"));
+      return { first, second, compared };
+    }
+    const knownFirst = await run(true);
+    const unknownFirst = await run(false);
+    assert.equal(knownFirst.first.status, 200);
+    assert.equal(unknownFirst.first.status, 401);
+    assert.equal(knownFirst.second.status, 429);
+    assert.equal(unknownFirst.second.status, 429);
+    assert.deepEqual(await knownFirst.second.json(), await unknownFirst.second.json());
+    assert.equal(knownFirst.compared, 1);
+    assert.equal(unknownFirst.compared, 1);
   });
   it("allows valid credentials after the failed-attempt threshold", async () => {
     const account = { id: "known-account", email: "photographer@example.test", password_hash: "known-hash" };
@@ -111,6 +120,16 @@ describe("authentication handlers and protected access", () => {
     assert.equal((await login(request("198.51.100.1"))).status, 401);
     assert.equal((await login(request("203.0.113.9"))).status, 429);
   });
+  it("fails closed in production when trusted proxy configuration is missing", async () => {
+    const limiter = new InMemoryLoginRateLimiter();
+    const login = createLoginHandler({ rateLimiter: limiter, isProduction: true, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => false });
+    const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "a@example.test", password: "guess" }) }));
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "Serviço temporariamente indisponível." });
+    assert.equal(limiter.bucketCount, 0);
+    const configLimited = createLoginRateLimiter("redis://localhost", true, undefined);
+    await assert.rejects(configLimited.allowAggregate("client"), /FOTU_TRUSTED_CLIENT_IP_HEADER=x-real-ip is required/);
+  });
   it("bounds the local fallback and rejects new buckets at capacity", async () => {
     const limiter = new InMemoryLoginRateLimiter(5, 60_000, () => 1_000, 2);
     assert.equal(await limiter.allow(["email:a"]), true);
@@ -120,8 +139,8 @@ describe("authentication handlers and protected access", () => {
   });
   it("uses local memory without Redis outside production and fails closed in production", async () => {
     assert.ok(createLoginRateLimiter(undefined, false) instanceof InMemoryLoginRateLimiter);
-    const productionLimiter = createLoginRateLimiter(undefined, true);
-    await assert.rejects(productionLimiter.allowAggregate(), /REDIS_URL is required in production/);
+    const productionLimiter = createLoginRateLimiter(undefined, true, "x-real-ip");
+    await assert.rejects(productionLimiter.allowAggregate("test"), /REDIS_URL is required in production/);
     const login = createLoginHandler({ rateLimiter: productionLimiter, findAccount: async () => null, createSession: async () => {}, comparePassword: async () => false });
     const response = await login(new Request("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ email: "a@example.test", password: "guess" }) }));
     assert.equal(response.status, 503);
