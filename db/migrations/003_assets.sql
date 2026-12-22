@@ -4,6 +4,7 @@ CREATE TABLE assets (
   event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   object_key text NOT NULL UNIQUE,
+  staging_key text NOT NULL UNIQUE,
   content_type text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
   size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'uploaded', 'rejected')),

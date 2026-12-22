@@ -9,13 +9,14 @@ export const IMAGE_TYPES: Record<string, string> = {
 };
 export type AssetStore = {
   ownsEvent(accountId: string, eventPublicId: string): Promise<{ id: string } | null>;
-  create(input: { accountId: string; eventId: string; objectKey: string; contentType: string; sizeBytes: number }): Promise<{ publicId: string }>;
-  findForCompletion(accountId: string, eventPublicId: string, assetPublicId: string): Promise<{ id: string; objectKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" } | null>;
-  setStatus(assetId: string, status: "uploaded" | "rejected"): Promise<void>;
+  create(input: { accountId: string; eventId: string; objectKey: string; stagingKey: string; contentType: string; sizeBytes: number }): Promise<{ publicId: string }>;
+  findForCompletion(accountId: string, eventPublicId: string, assetPublicId: string): Promise<{ id: string; objectKey: string; stagingKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" } | null>;
+  setStatus(assetId: string, status: "uploaded" | "rejected", verifiedSizeBytes?: number): Promise<void>;
 };
 export type UploadSigner = { signPost(input: { key: string; contentType: string }): Promise<{ url: string; fields: Record<string, string> }> };
 export type ObjectInspector = {
-  inspect(key: string): Promise<{ sizeBytes: number; prefix: Uint8Array } | null>;
+  inspect(key: string): Promise<{ sizeBytes: number; prefix: Uint8Array; etag?: string } | null>;
+  finalize(stagingKey: string, objectKey: string, etag?: string): Promise<void>;
   delete(key: string): Promise<void>;
 };
 type Account = { id: string } | null;
@@ -44,8 +45,9 @@ export function createUploadUrlHandler(getAccount: () => Promise<Account>, store
     const event = await store.ownsEvent(account.id, eventPublicId);
     if (!event) return Response.json({ error: "Evento não encontrado." }, { status: 404 });
     const key = `events/${event.id}/${randomUUID()}${extension}`;
-    const asset = await store.create({ accountId: account.id, eventId: event.id, objectKey: key, contentType, sizeBytes: sizeBytes as number });
-    const upload = await signer.signPost({ key, contentType });
+    const stagingKey = `staging/${event.id}/${randomUUID()}${extension}`;
+    const asset = await store.create({ accountId: account.id, eventId: event.id, objectKey: key, stagingKey, contentType, sizeBytes: sizeBytes as number });
+    const upload = await signer.signPost({ key: stagingKey, contentType });
     return Response.json({ asset_id: asset.publicId, upload_url: upload.url, method: "POST", fields: upload.fields, expires_in: 300 }, { status: 201 });
   };
 }
@@ -58,14 +60,16 @@ export function createCompleteUploadHandler(getAccount: () => Promise<Account>, 
     if (!asset) return Response.json({ error: "Asset não encontrado." }, { status: 404 });
     if (asset.status === "uploaded") return Response.json({ status: "uploaded" });
     if (asset.status === "rejected") return Response.json({ error: "Upload inválido." }, { status: 422 });
-    const object = await inspector.inspect(asset.objectKey);
-    const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && detectImageType(object.prefix) === asset.contentType;
+    const stagingObject = await inspector.inspect(asset.stagingKey);
+    const object = stagingObject ?? await inspector.inspect(asset.objectKey);
+    const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && detectImageType(object.prefix) === asset.contentType && (!stagingObject || typeof stagingObject.etag === "string");
     if (!valid) {
-      if (object) await inspector.delete(asset.objectKey);
+      if (object) await inspector.delete(stagingObject ? asset.stagingKey : asset.objectKey);
       await store.setStatus(asset.id, "rejected");
       return Response.json({ error: "Upload inválido." }, { status: 422 });
     }
-    await store.setStatus(asset.id, "uploaded");
+    if (stagingObject) await inspector.finalize(asset.stagingKey, asset.objectKey, stagingObject.etag);
+    await store.setStatus(asset.id, "uploaded", object.sizeBytes);
     return Response.json({ status: "uploaded" });
   };
 }

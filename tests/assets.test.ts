@@ -7,14 +7,15 @@ function fixture(owned = true) {
   const created: Parameters<AssetStore["create"]>[0][] = [];
   const signed: Parameters<UploadSigner["signPost"]>[0][] = [];
   const states: string[] = [];
+  const verifiedSizes: number[] = [];
   const store: AssetStore = {
     async ownsEvent(accountId, publicId) { return owned && accountId === "account-a" && publicId === "event-public" ? { id: "event-internal" } : null; },
     async create(input) { created.push(input); return { publicId: "asset-public" }; },
-    async findForCompletion(accountId, eventPublicId, assetPublicId) { return owned && accountId === "account-a" && eventPublicId === "event-public" && assetPublicId === "asset-public" ? { id: "asset-internal", objectKey: "opaque-key", contentType: "image/png", status: states.at(-1) === "uploaded" ? "uploaded" : states.at(-1) === "rejected" ? "rejected" : "pending" } : null; },
-    async setStatus(_id, status) { states.push(status); },
+    async findForCompletion(accountId, eventPublicId, assetPublicId) { return owned && accountId === "account-a" && eventPublicId === "event-public" && assetPublicId === "asset-public" ? { id: "asset-internal", objectKey: "final-key", stagingKey: "staging-key", contentType: "image/png", status: states.at(-1) === "uploaded" ? "uploaded" : states.at(-1) === "rejected" ? "rejected" : "pending" } : null; },
+    async setStatus(_id, status, size) { states.push(status); if (size !== undefined) verifiedSizes.push(size); },
   };
   const signer: UploadSigner = { async signPost(input) { signed.push(input); return { url: "https://storage.invalid/post", fields: { key: input.key, "Content-Type": input.contentType, policy: "signed-policy" } }; } };
-  return { created, signed, states, store, handler: createUploadUrlHandler(async () => ({ id: "account-a" }), store, signer) };
+  return { created, signed, states, verifiedSizes, store, handler: createUploadUrlHandler(async () => ({ id: "account-a" }), store, signer) };
 }
 const request = (body: unknown) => new Request("http://localhost", { method: "POST", body: JSON.stringify(body) });
 const valid = { filename: "photo.png", content_type: "image/png", size_bytes: 1234 };
@@ -33,9 +34,11 @@ describe("asset upload handlers", () => {
     assert.equal(created[0].eventId, "event-internal");
     assert.equal(created[0].accountId, "account-a");
     assert.match(created[0].objectKey, /^events\/event-internal\/[0-9a-f-]{36}\.png$/);
+    assert.match(created[0].stagingKey, /^staging\/event-internal\/[0-9a-f-]{36}\.png$/);
+    assert.notEqual(created[0].objectKey, created[0].stagingKey);
     assert.equal(created[0].objectKey.includes("photo"), false);
-    assert.deepEqual(signed, [{ key: created[0].objectKey, contentType: "image/png" }]);
-    assert.deepEqual(await response.json(), { asset_id: "asset-public", upload_url: "https://storage.invalid/post", method: "POST", fields: { key: created[0].objectKey, "Content-Type": "image/png", policy: "signed-policy" }, expires_in: 300 });
+    assert.deepEqual(signed, [{ key: created[0].stagingKey, contentType: "image/png" }]);
+    assert.deepEqual(await response.json(), { asset_id: "asset-public", upload_url: "https://storage.invalid/post", method: "POST", fields: { key: created[0].stagingKey, "Content-Type": "image/png", policy: "signed-policy" }, expires_in: 300 });
   });
   it("enforces the POST content length policy and MIME condition", () => {
     assert.deepEqual(uploadPostConditions("image/png"), [["content-length-range", 1, MAX_ASSET_SIZE_BYTES], ["eq", "$Content-Type", "image/png"]]);
@@ -56,20 +59,40 @@ describe("asset upload handlers", () => {
     for (const object of [{ sizeBytes: MAX_ASSET_SIZE_BYTES + 1, prefix: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }, { sizeBytes: 40, prefix: new TextEncoder().encode("not an image") }]) {
       const { states } = fixture();
       const deleted: string[] = [];
-      const inspector: ObjectInspector = { async inspect() { return object; }, async delete(key) { deleted.push(key); } };
-      const complete = createCompleteUploadHandler(async () => ({ id: "account-a" }), { ...fixture().store, findForCompletion: async () => ({ id: "asset-internal", objectKey: "opaque-key", contentType: "image/png", status: "pending" }), async setStatus(_id, status) { states.push(status); } }, inspector);
+      const inspector: ObjectInspector = { async inspect() { return object; }, async finalize() { assert.fail("invalid object must not be finalized"); }, async delete(key) { deleted.push(key); } };
+      const complete = createCompleteUploadHandler(async () => ({ id: "account-a" }), { ...fixture().store, findForCompletion: async () => ({ id: "asset-internal", objectKey: "final-key", stagingKey: "staging-key", contentType: "image/png", status: "pending" }), async setStatus(_id, status) { states.push(status); } }, inspector);
       assert.equal((await complete(request({}), "event-public", "asset-public")).status, 422);
-      assert.deepEqual(deleted, ["opaque-key"]);
+      assert.deepEqual(deleted, ["staging-key"]);
       assert.deepEqual(states, ["rejected"]);
     }
   });
-  it("marks valid bytes uploaded only after verification and preserves ownership", async () => {
-    const { store, states } = fixture();
-    const complete = createCompleteUploadHandler(async () => ({ id: "account-a" }), store, { async inspect() { return { sizeBytes: 40, prefix: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }; }, async delete() { assert.fail("valid objects must not be deleted"); } });
+  it("marks valid bytes uploaded only after finalization and preserves ownership", async () => {
+    const { store, states, verifiedSizes } = fixture();
+    let inspectCalls = 0;
+    let finalizeCalls = 0;
+    const inspector: ObjectInspector = {
+      async inspect(key) { inspectCalls++; return key === "staging-key" ? { sizeBytes: 40, prefix: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), etag: "stage-etag" } : null; },
+      async finalize(source, destination, etag) { finalizeCalls++; assert.deepEqual([source, destination, etag], ["staging-key", "final-key", "stage-etag"]); },
+      async delete() { assert.fail("valid objects are finalized, not directly deleted"); },
+    };
+    const complete = createCompleteUploadHandler(async () => ({ id: "account-a" }), store, inspector);
+    assert.equal((await complete(request({}), "event-public", "asset-public")).status, 200);
     assert.equal((await complete(request({}), "event-public", "asset-public")).status, 200);
     assert.deepEqual(states, ["uploaded"]);
-    const otherOwner = createCompleteUploadHandler(async () => ({ id: "account-b" }), store, { async inspect() { assert.fail("ownership must be checked first"); }, async delete() {} });
+    assert.deepEqual(verifiedSizes, [40]);
+    assert.equal(inspectCalls, 1);
+    assert.equal(finalizeCalls, 1);
+    const otherOwner = createCompleteUploadHandler(async () => ({ id: "account-b" }), store, { async inspect() { assert.fail("ownership must be checked first"); }, async finalize() {}, async delete() {} });
     assert.equal((await otherOwner(request({}), "event-public", "asset-public")).status, 404);
+  });
+  it("recovers idempotently when the final copy exists but the status write did not finish", async () => {
+    const { states, verifiedSizes } = fixture();
+    const inspector: ObjectInspector = { async inspect(key) { return key === "final-key" ? { sizeBytes: 321, prefix: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) } : null; }, async finalize() { assert.fail("existing final object must not be copied from staging"); }, async delete() {} };
+    const store = { ...fixture().store, async findForCompletion() { return { id: "asset-internal", objectKey: "final-key", stagingKey: "staging-key", contentType: "image/png", status: "pending" as const }; }, async setStatus(_id: string, status: "uploaded" | "rejected", size?: number) { states.push(status); if (size !== undefined) verifiedSizes.push(size); } };
+    const complete = createCompleteUploadHandler(async () => ({ id: "account-a" }), store, inspector);
+    assert.equal((await complete(request({}), "event-public", "asset-public")).status, 200);
+    assert.deepEqual(verifiedSizes, [321]);
+    assert.deepEqual(states, ["uploaded"]);
   });
   it("keeps assets private by default at the database layer", async () => {
     const migration = await readFile(new URL("../db/migrations/003_assets.sql", import.meta.url), "utf8");

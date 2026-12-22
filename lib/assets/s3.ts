@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { uploadPostConditions, type ObjectInspector, type UploadSigner } from "./handlers";
 
@@ -16,11 +16,19 @@ export const s3UploadSigner: UploadSigner = {
 };
 export const s3ObjectInspector: ObjectInspector = {
   async inspect(key) {
-    const size = (await client.send(new HeadObjectCommand({ Bucket: bucket(), Key: key }))).ContentLength;
+    let head;
+    try { head = await client.send(new HeadObjectCommand({ Bucket: bucket(), Key: key })); }
+    catch (error) { if (error instanceof Error && (error.name === "NotFound" || error.name === "NoSuchKey")) return null; throw error; }
+    const size = head.ContentLength;
     if (size === undefined) return null;
     const result = await client.send(new GetObjectCommand({ Bucket: bucket(), Key: key, Range: "bytes=0-15" }));
     const prefix = result.Body ? await result.Body.transformToByteArray() : new Uint8Array();
-    return { sizeBytes: size, prefix };
+    return { sizeBytes: size, prefix, etag: head.ETag };
+  },
+  async finalize(stagingKey, objectKey, etag) {
+    const copySource = `/${bucket()}/${stagingKey.split("/").map(encodeURIComponent).join("/")}`;
+    await client.send(new CopyObjectCommand({ Bucket: bucket(), Key: objectKey, CopySource: copySource, CopySourceIfMatch: etag }));
+    await client.send(new DeleteObjectCommand({ Bucket: bucket(), Key: stagingKey }));
   },
   async delete(key) { await client.send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })); },
 };
