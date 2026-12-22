@@ -44,4 +44,21 @@ describe("event handlers", () => {
     const collection = createEventCollectionHandlers(async () => ({ id: "a" }), fixture().store);
     for (const body of [{ title: " " }, { title: "x".repeat(161) }, { title: "ok", status: "deleted" }, { title: "ok", starts_at: "yesterday" }, { title: "ok", starts_at: "2026-02-02", ends_at: "2026-01-01" }]) assert.equal((await collection.POST(request(body))).status, 400);
   });
+  it("validates partial date changes against the persisted endpoint", async () => {
+    const { store } = fixture();
+    const collection = createEventCollectionHandlers(async () => ({ id: "a" }), store);
+    const item = createEventItemHandlers(async () => ({ id: "a" }), store);
+    const created = await collection.POST(request({ title: "Timed", starts_at: "2026-06-10T10:00:00Z", ends_at: "2026-06-10T12:00:00Z" }));
+    const id = (await created.json()).event.public_id;
+
+    const invalidStart = await item.PATCH(new Request("http://localhost", { method: "PATCH", body: JSON.stringify({ starts_at: "2026-06-10T13:00:00Z" }) }), id);
+    const invalidEnd = await item.PATCH(new Request("http://localhost", { method: "PATCH", body: JSON.stringify({ ends_at: "2026-06-10T09:00:00Z" }) }), id);
+    assert.equal(invalidStart.status, 400);
+    assert.equal(invalidEnd.status, 400);
+    assert.deepEqual(await invalidStart.json(), { error: "Intervalo de datas inválido." });
+
+    const valid = await item.PATCH(new Request("http://localhost", { method: "PATCH", body: JSON.stringify({ starts_at: "2026-06-10T11:00:00Z" }) }), id);
+    assert.equal(valid.status, 200);
+    assert.equal((await valid.json()).event.starts_at, "2026-06-10T11:00:00.000Z");
+  });
 });
