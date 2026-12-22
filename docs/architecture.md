@@ -6,9 +6,15 @@ Construir um MVP funcional, simples de operar e suficientemente modular para sup
 
 ## Decisões de alto nível
 
-### Aplicação
+### Aplicação web e API
 
-O MVP será uma aplicação web em Next.js e TypeScript. O mesmo projecto poderá alojar a interface, endpoints HTTP e módulos de domínio, mantendo uma separação clara entre apresentação, aplicação e infra-estrutura. Se a carga do processamento crescer, o worker será executado e escalado separadamente sem alterar o contrato da API.
+O MVP será uma aplicação web em Next.js e TypeScript. O mesmo projecto alojará a interface, endpoints HTTP e módulos de domínio, mantendo uma separação clara entre apresentação, aplicação e infra-estrutura.
+
+### Worker de visão computacional
+
+O processamento facial será executado num worker Python separado, no mesmo repositório. Python será usado para integrar bibliotecas de imagem e modelos pré-treinados, sem misturar dependências de machine learning com o runtime web.
+
+O worker não será responsável por autenticação, páginas ou regras de negócio públicas. Receberá jobs, lerá os assets autorizados, executará um fornecedor facial através de uma interface interna e persistirá apenas os resultados necessários.
 
 ### Dados
 
@@ -29,6 +35,16 @@ O processamento de fotografias será assíncrono:
 
 O algoritmo concreto de reconhecimento facial só será adoptado depois de uma avaliação de licença, desempenho, privacidade e qualidade em fotografias reais do evento-piloto.
 
+O worker terá inicialmente estas fronteiras:
+
+- `jobs`: consumo, retries, idempotência e estados;
+- `media`: leitura e validação de imagens;
+- `face_provider`: contrato para detecção, embeddings e comparação;
+- `grouping`: agrupamento e consolidação de resultados;
+- `retention`: eliminação de selfies e embeddings conforme a política do evento.
+
+O contrato `face_provider` permitirá trocar o modelo sem alterar a API nem o domínio. Não será criado um fornecedor falso que simule qualidade em produção; testes usarão fixtures e implementações controladas.
+
 ## Módulos de domínio
 
 - `accounts`: identidade do fotógrafo e sessões.
@@ -38,6 +54,8 @@ O algoritmo concreto de reconhecimento facial só será adoptado depois de uma a
 - `galleries`: resultados, visualização e downloads.
 - `consent`: consentimento, finalidade, retenção e eliminação.
 - `jobs`: fila, retries, idempotência e observabilidade.
+
+O módulo `biometrics` será implementado no worker Python. A aplicação TypeScript apenas orquestra pedidos, autorizações e estados; nunca recebe embeddings.
 
 ## Modelo conceptual inicial
 
@@ -73,3 +91,21 @@ No MVP, a API pode permanecer no mesmo repositório e deployment da aplicação 
 - mecanismo exacto de autenticação do fotógrafo;
 - política de retenção padrão por evento;
 - métricas de qualidade e limiar de aceitação do agrupamento.
+
+## Stack por serviço
+
+| Serviço | Tecnologia | Responsabilidade |
+| --- | --- | --- |
+| Web/API | Next.js 16, TypeScript | Interface, autenticação, eventos e contratos HTTP |
+| Worker | Python 3.12+, `pyproject.toml` | Jobs de imagem, biometria e agrupamento |
+| Dados | PostgreSQL | Estado transaccional e referências aos assets |
+| Fila | Redis | Jobs, retries e locks transitórios |
+| Ficheiros | Object storage S3-compatible | Originais, thumbnails e variantes privadas |
+
+## Decisões da fundação
+
+- Next.js 16 com App Router e TypeScript para a aplicação web e API inicial.
+- PostgreSQL será acedido através de uma camada de persistência isolada do domínio; o ORM será escolhido antes da primeira migração.
+- O worker de processamento será um processo separado no mesmo monorepo, partilhando contratos e tipos com a aplicação.
+- O MVP usará npm e Docker Compose para desenvolvimento local.
+- O linting usa ESLint e o typecheck usa `tsc --noEmit`.
