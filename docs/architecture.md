@@ -90,6 +90,7 @@ A aplicação TypeScript orquestra pedidos, autorizações e estados; não receb
 - Selfie apenas após consentimento informado; retenção configurável por evento.
 - Embeddings nunca são expostos ao cliente nem usados para autenticação.
 - Logs não contêm imagens, selfies, embeddings ou tokens.
+- Indexação só pode ser enfileirada para participantes com consentimento explícito registado para pesquisa facial nesse evento; o worker valida o âmbito do evento e não usa biometria para autenticação. O contrato de consentimento e o fluxo de recolha permanecem pré-requisitos para activar a função com dados reais.
 - Operações destrutivas são auditáveis e idempotentes.
 
 ## Stack por serviço
