@@ -1,50 +1,155 @@
-from fotu_worker.faces import FaceEmbedding
-from fotu_worker.indexing import index_asset
+from contextlib import contextmanager
+from pathlib import Path
+from threading import RLock, Thread
+
+import pytest
+
+from fotu_worker.faces import FaceEmbedding, model_fingerprint
+from fotu_worker.indexing import FaceIndexJob, PermanentIndexError, dispatch_one, index_asset
 
 
 class FixtureProvider:
     name = "fixture"
     model_version = "fixture-v1"
+    model_metadata = '{"fixture":true}'
+
+    def __init__(self, faces=1, failure=False):
+        self.faces = faces
+        self.failure = failure
 
     def embed(self, image):
-        return (FaceEmbedding((0.1, 0.2), 0),)
+        if self.failure:
+            raise RuntimeError("inference unavailable")
+        return tuple(FaceEmbedding((float(n), 0.2), n) for n in range(self.faces))
 
 
 class MemoryStore:
-    def __init__(self):
+    def __init__(self, allowed=True):
+        self.allowed = allowed
         self.embeddings = {}
         self.members = set()
+        self.lock = RLock()
+        self.fail_once = False
+
+    def indexing_allowed(self, event_id, subject_key):
+        return self.allowed and event_id == "event-a" and subject_key == "subject-a"
 
     def read_asset(self, event_id, asset_id):
+        if event_id != "event-a":
+            raise ValueError("asset outside event")
         return b"fixture-image"
 
-    def replace_asset_embeddings(self, event_id, asset_id, provider, model_version, embeddings):
-        self.embeddings[(event_id, asset_id)] = (provider, model_version, tuple(embeddings))
+    @contextmanager
+    def transaction(self):
+        with self.lock:
+            old_embeddings, old_members = dict(self.embeddings), set(self.members)
+            try:
+                yield self
+            except Exception:
+                self.embeddings, self.members = old_embeddings, old_members
+                raise
 
-    def add_memberships(self, event_id, asset_id, group_ids):
-        self.members.update((event_id, group, asset_id) for group in group_ids)
+    def replace_embeddings(self, event_id, asset_id, provider, model_version, model_metadata, rows):
+        key = (event_id, asset_id)
+        self.embeddings.pop(key, None)
+        if self.fail_once:
+            self.fail_once = False
+            raise RuntimeError("write interrupted")
+        self.embeddings[key] = (provider, model_version, model_metadata, tuple(rows))
+
+    def replace_memberships(self, event_id, asset_id, group_ids):
+        self.members = {m for m in self.members if m[0:2] != (event_id, asset_id)}
+        self.members.update((event_id, asset_id, group) for group in group_ids)
 
 
-def test_index_is_idempotent_and_asset_can_join_multiple_groups():
+class MemoryQueue:
+    def __init__(self, job):
+        self.job = job
+        self.outcomes = []
+
+    def claim(self, purpose):
+        assert purpose == "face_index"
+        job, self.job = self.job, None
+        return job
+
+    def finish(self, job_id, lease_token, status, error=None):
+        if lease_token != "lease-1":
+            return False
+        self.outcomes.append((job_id, status, error))
+        return True
+
+
+def test_consent_denied_by_default_and_indexing_allowed():
+    denied = MemoryStore(allowed=False)
+    with pytest.raises(PermanentIndexError):
+        index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(), denied)
+    allowed = MemoryStore()
+    assert index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(), allowed) == 1
+    assert len(allowed.embeddings) == 1
+
+
+def test_reprocessing_removes_stale_faces_and_memberships():
     store = MemoryStore()
-    assert index_asset("event-a", "asset-1", ["g1", "g2", "g1"], FixtureProvider(), store) == 1
-    assert index_asset("event-a", "asset-1", ["g1", "g2"], FixtureProvider(), store) == 1
+    index_asset("event-a", "asset-1", "subject-a", ["g1", "g2"], FixtureProvider(3), store)
+    index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store)
+    assert len(store.embeddings[("event-a", "asset-1")][3]) == 1
+    assert store.members == {("event-a", "asset-1", "g2")}
+
+
+def test_partial_replacement_rolls_back_and_retry_succeeds():
+    store = MemoryStore()
+    index_asset("event-a", "asset-1", "subject-a", ["g1"], FixtureProvider(2), store)
+    before = dict(store.embeddings)
+    store.fail_once = True
+    with pytest.raises(RuntimeError):
+        index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store)
+    assert store.embeddings == before
+    assert store.members == {("event-a", "asset-1", "g1")}
+    assert index_asset("event-a", "asset-1", "subject-a", ["g2"], FixtureProvider(1), store) == 1
+    assert store.members == {("event-a", "asset-1", "g2")}
+
+
+def test_duplicate_concurrent_invocations_are_serialized_and_idempotent():
+    store = MemoryStore()
+    failures = []
+
+    def run():
+        try:
+            index_asset("event-a", "asset-1", "subject-a", ["g1", "g2"], FixtureProvider(), store)
+        except Exception as exc:  # pragma: no cover - asserted empty
+            failures.append(exc)
+
+    threads = [Thread(target=run) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not failures
     assert len(store.embeddings) == 1
     assert len(store.members) == 2
-    assert ("event-b", "g1", "asset-1") not in store.members
 
 
-def test_provider_failure_leaves_store_unmodified():
-    class BrokenProvider(FixtureProvider):
-        def embed(self, image):
-            raise RuntimeError("model inference failed")
+def test_job_dispatch_classifies_consent_and_transient_failures():
+    job = FaceIndexJob("job-1", "lease-1", "event-a", "asset-1", "subject-a", ("g1",))
+    queue = MemoryQueue(job)
+    assert dispatch_one(queue, MemoryStore(), FixtureProvider())
+    assert queue.outcomes == [("job-1", "success", None)]
 
-    store = MemoryStore()
-    try:
-        index_asset("event-a", "asset-1", ["g1"], BrokenProvider(), store)
-    except RuntimeError as error:
-        assert str(error) == "model inference failed"
-    else:
-        raise AssertionError("expected provider failure")
-    assert not store.embeddings
-    assert not store.members
+    queue = MemoryQueue(job)
+    assert dispatch_one(queue, MemoryStore(allowed=False), FixtureProvider())
+    assert queue.outcomes[0][1] == "permanent"
+
+    queue = MemoryQueue(job)
+    assert dispatch_one(queue, MemoryStore(), FixtureProvider(failure=True))
+    assert queue.outcomes[0][1] == "transient"
+
+
+def test_model_version_changes_with_artifact_bytes(tmp_path: Path):
+    detector, recognizer = tmp_path / "detector.onnx", tmp_path / "recognizer.onnx"
+    detector.write_bytes(b"detector-v1")
+    recognizer.write_bytes(b"recognizer-v1")
+    first, first_metadata = model_fingerprint(detector, recognizer)
+    detector.write_bytes(b"detector-v2")
+    second, second_metadata = model_fingerprint(detector, recognizer)
+    assert first != second
+    assert first_metadata != second_metadata

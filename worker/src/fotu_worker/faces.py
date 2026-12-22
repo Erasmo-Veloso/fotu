@@ -1,6 +1,8 @@
 """Worker-only face provider contract and safe production provider setup."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,8 +19,23 @@ class FaceEmbedding:
 class FaceProvider(Protocol):
     name: str
     model_version: str
+    model_metadata: str
 
     def embed(self, image: bytes) -> Sequence[FaceEmbedding]: ...
+
+
+def model_fingerprint(detector_path: Path, recognizer_path: Path) -> tuple[str, str]:
+    detector_hash = hashlib.sha256(detector_path.read_bytes()).hexdigest()
+    recognizer_hash = hashlib.sha256(recognizer_path.read_bytes()).hexdigest()
+    metadata = json.dumps(
+        {
+            "detector": {"name": detector_path.name, "sha256": detector_hash},
+            "recognizer": {"name": recognizer_path.name, "sha256": recognizer_hash},
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return f"yunet:{detector_hash};sface:{recognizer_hash}", metadata
 
 
 class OpenCvSFaceProvider:
@@ -46,7 +63,9 @@ class OpenCvSFaceProvider:
                 "Face indexing unavailable: install the optional OpenCV worker dependency"
             ) from exc
         self._cv2 = cv2
-        self.model_version = f"yunet:{self.detector_path.name};sface:{self.recognizer_path.name}"
+        self.model_version, self.model_metadata = model_fingerprint(
+            self.detector_path, self.recognizer_path
+        )
         self._detector = cv2.FaceDetectorYN.create(str(self.detector_path), "", (320, 320))
         self._recognizer = cv2.FaceRecognizerSF.create(str(self.recognizer_path), "")
 
