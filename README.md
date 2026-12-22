@@ -60,7 +60,7 @@ npm run dev
 
 A aplicação ficará disponível em `http://localhost:3000`. Para executar o worker, siga as instruções em [`worker/README.md`](worker/README.md). O worker ainda não integra estes serviços.
 
-Os dados persistem em volumes Docker. Para parar os serviços sem apagar dados, execute `docker compose down`; para apagar também os dados locais, execute `docker compose down -v`.
+PostgreSQL e Redis guardam os dados em volumes Docker. O volume S3Mock tenta conservar os ficheiros para desenvolvimento local, mas o S3Mock não garante que os dados possam ser reutilizados entre arranques; não o use como armazenamento durável. `docker compose down` mantém os volumes Docker e `docker compose down -v` remove-os, incluindo o volume S3Mock.
 
 ### Verificações
 
