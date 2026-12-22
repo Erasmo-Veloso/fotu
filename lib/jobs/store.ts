@@ -55,9 +55,21 @@ export async function finishJob(id: string, leaseToken: string, outcome: JobOutc
   return (result.rows[0] as { status: string } | undefined) ?? null;
 }
 
-export async function renewJobLease(id: string, leaseToken: string, leaseSeconds = 60) {
-  const result = await pool.query(`UPDATE processing_jobs SET lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
-    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING lease_expires_at`, [id, leaseToken, leaseSeconds]);
+export async function renewJobLease(id: string, leaseToken: string, leaseSeconds = 60, db: Queryable = pool) {
+  const result = await db.query(`WITH active_job AS MATERIALIZED (
+      SELECT id, lease_token FROM processing_jobs
+      WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now()
+      FOR UPDATE
+    ), renewed_job AS (
+      UPDATE processing_jobs j SET lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
+      FROM active_job a WHERE j.id = a.id AND j.lease_token = a.lease_token
+      RETURNING j.id, j.lease_token, j.lease_expires_at
+    ), renewed_effects AS (
+      UPDATE processing_job_effects e SET lease_expires_at = j.lease_expires_at
+      FROM renewed_job j WHERE e.job_id = j.id AND e.status = 'pending' AND e.lease_token = j.lease_token
+      RETURNING e.job_id
+    )
+    SELECT lease_expires_at FROM renewed_job`, [id, leaseToken, leaseSeconds]);
   return (result.rows[0] as { lease_expires_at: Date } | undefined) ?? null;
 }
 

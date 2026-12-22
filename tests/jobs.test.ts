@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createJobHandlers, type JobProgress, type JobStore } from "../lib/jobs/handlers";
-import { claimJobEffect, completeJobEffect, releaseJobEffect, type JobOutcome } from "../lib/jobs/store";
+import { claimJobEffect, completeJobEffect, releaseJobEffect, renewJobLease, type JobOutcome } from "../lib/jobs/store";
 
 const job: JobProgress = { public_id: "job-1", asset_public_id: "asset-1", purpose: "index_asset", status: "queued", attempts: 0, max_attempts: 5, available_at: "2026-01-01T00:00:00Z", last_error: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", completed_at: null };
 function fixture(account: { id: string } | null = { id: "account-a" }) {
@@ -91,5 +91,24 @@ describe("processing job API", () => {
     const result = await claimJobEffect("job-1", "lease-before-recovery", "write-index", db);
     assert.equal(result, null);
     assert.equal(observedLockedSql, true);
+  });
+  it("renews pending effect claims atomically with the active job lease", async () => {
+    let jobExpiry = new Date("2026-01-01T00:01:00Z");
+    let effectExpiry = new Date(jobExpiry);
+    let observedAtomicRenewal = false;
+    const db = { async query(sql: string, values: unknown[]) {
+      const [id, token] = values as string[];
+      observedAtomicRenewal = /FOR UPDATE/.test(sql) && /renewed_job AS/.test(sql) && /UPDATE processing_job_effects/.test(sql);
+      if (!observedAtomicRenewal || id !== "job-1" || token !== "active-token") return { rows: [] };
+      jobExpiry = new Date("2026-01-01T00:05:00Z");
+      effectExpiry = new Date(jobExpiry);
+      return { rows: [{ lease_expires_at: jobExpiry }] };
+    } };
+
+    const renewed = await renewJobLease("job-1", "active-token", 240, db);
+    assert.ok(renewed);
+    assert.equal(effectExpiry.toISOString(), jobExpiry.toISOString());
+    assert.ok(effectExpiry > new Date("2026-01-01T00:02:00Z"));
+    assert.equal(observedAtomicRenewal, true);
   });
 });
