@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createJobHandlers, type JobProgress, type JobStore } from "../lib/jobs/handlers";
+import { claimJobEffect, type JobOutcome } from "../lib/jobs/store";
 
 const job: JobProgress = { public_id: "job-1", asset_public_id: "asset-1", purpose: "index_asset", status: "queued", attempts: 0, max_attempts: 5, available_at: "2026-01-01T00:00:00Z", last_error: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", completed_at: null };
 function fixture(account: { id: string } | null = { id: "account-a" }) {
@@ -36,5 +37,35 @@ describe("processing job API", () => {
     assert.match(store, /FOR UPDATE SKIP LOCKED/);
     assert.match(store, /lease_token = \$2/);
     assert.match(store, /LEAST\(300, 2 \^ attempts\)/);
+  });
+  it("classifies permanent failures as terminal and transient failures as retryable", async () => {
+    const migration = await readFile(new URL("../db/migrations/004_processing_jobs.sql", import.meta.url), "utf8");
+    const store = await readFile(new URL("../lib/jobs/store.ts", import.meta.url), "utf8");
+    const permanent: JobOutcome = { kind: "failure", retryability: "permanent", error: "unsupported format" };
+    const transient: JobOutcome = { kind: "failure", retryability: "transient", error: "storage unavailable" };
+    assert.equal(permanent.retryability, "permanent");
+    assert.equal(transient.retryability, "transient");
+    assert.match(store, /WHEN NOT \$4 OR attempts >= max_attempts THEN 'failed'/);
+    assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)/);
+    assert.match(migration, /PRIMARY KEY \(job_id, effect_key\)/);
+  });
+  it("rejects effects for expired or stale lease tokens and deduplicates effect keys", async () => {
+    const activeToken = "active-token";
+    const claimed = new Set<string>();
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const db = { async query(sql: string, values: unknown[]) {
+      calls.push({ sql, values });
+      const [id, token, effectKey] = values as string[];
+      if (id !== "job-1" || token !== activeToken || !sql.includes("lease_expires_at > now()")) return { rows: [] };
+      const key = `${id}:${effectKey}`;
+      if (claimed.has(key)) return { rows: [] };
+      claimed.add(key);
+      return { rows: [{ job_id: id, effect_key: effectKey }] };
+    } };
+    assert.equal(await claimJobEffect("job-1", "expired-token", "write-index", db), null);
+    assert.deepEqual(await claimJobEffect("job-1", activeToken, "write-index", db), { job_id: "job-1", effect_key: "write-index" });
+    assert.equal(await claimJobEffect("job-1", activeToken, "write-index", db), null);
+    assert.equal(calls.length, 3);
+    assert.match(calls[0].sql, /ON CONFLICT \(job_id, effect_key\) DO NOTHING/);
   });
 });

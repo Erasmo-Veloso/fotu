@@ -22,3 +22,11 @@ CREATE TABLE processing_jobs (
 );
 CREATE INDEX processing_jobs_event_progress_idx ON processing_jobs(account_id, event_id, created_at DESC);
 CREATE INDEX processing_jobs_claim_idx ON processing_jobs(available_at, created_at) WHERE status = 'queued';
+
+CREATE TABLE processing_job_effects (
+  job_id uuid NOT NULL REFERENCES processing_jobs(id) ON DELETE CASCADE,
+  effect_key text NOT NULL CHECK (length(effect_key) BETWEEN 1 AND 200),
+  lease_token uuid NOT NULL,
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (job_id, effect_key)
+);

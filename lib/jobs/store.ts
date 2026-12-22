@@ -41,14 +41,17 @@ export async function recoverExpiredLeases() {
     last_error = 'Worker lease expired', updated_at = now() WHERE status = 'running' AND lease_expires_at <= now()`);
 }
 
-export async function finishJob(id: string, leaseToken: string, outcome: { error?: string }) {
-  const failed = typeof outcome.error === "string";
+export type JobOutcome = { kind: "success" } | { kind: "failure"; retryability: "transient" | "permanent"; error: string };
+
+export async function finishJob(id: string, leaseToken: string, outcome: JobOutcome) {
+  const failed = outcome.kind === "failure";
+  const retryable = failed && outcome.retryability === "transient";
   const result = await pool.query(`UPDATE processing_jobs SET
-    status = CASE WHEN NOT $3 THEN 'succeeded' WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
-    available_at = CASE WHEN $3 AND attempts < max_attempts THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') ELSE available_at END,
-    lease_token = NULL, lease_expires_at = NULL, last_error = CASE WHEN $3 THEN left($4, 2000) ELSE NULL END,
-    completed_at = CASE WHEN NOT $3 OR attempts >= max_attempts THEN now() ELSE NULL END, updated_at = now()
-    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING status`, [id, leaseToken, failed, outcome.error ?? null]);
+    status = CASE WHEN NOT $3 THEN 'succeeded' WHEN NOT $4 OR attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+    available_at = CASE WHEN $4 AND attempts < max_attempts THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') ELSE available_at END,
+    lease_token = NULL, lease_expires_at = NULL, last_error = CASE WHEN $3 THEN left($5, 2000) ELSE NULL END,
+    completed_at = CASE WHEN NOT $3 OR NOT $4 OR attempts >= max_attempts THEN now() ELSE NULL END, updated_at = now()
+    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING status`, [id, leaseToken, failed, retryable, outcome.kind === "failure" ? outcome.error : null]);
   return (result.rows[0] as { status: string } | undefined) ?? null;
 }
 
@@ -56,4 +59,18 @@ export async function renewJobLease(id: string, leaseToken: string, leaseSeconds
   const result = await pool.query(`UPDATE processing_jobs SET lease_expires_at = now() + ($3::integer * interval '1 second'), updated_at = now()
     WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING lease_expires_at`, [id, leaseToken, leaseSeconds]);
   return (result.rows[0] as { lease_expires_at: Date } | undefined) ?? null;
+}
+
+type Queryable = { query(sql: string, values: unknown[]): Promise<{ rows: unknown[] }> };
+
+// Effect consumers must use the returned claim as their idempotency key and
+// apply the effect in the same PostgreSQL transaction, or in a downstream
+// system that also deduplicates by (jobId, effectKey). A missing row means the
+// lease is stale or that effect key was already claimed; neither may proceed.
+export async function claimJobEffect(id: string, leaseToken: string, effectKey: string, db: Queryable = pool) {
+  const result = await db.query(`INSERT INTO processing_job_effects (job_id, effect_key, lease_token)
+    SELECT j.id, $3, j.lease_token FROM processing_jobs j
+    WHERE j.id = $1 AND j.status = 'running' AND j.lease_token = $2 AND j.lease_expires_at > now()
+    ON CONFLICT (job_id, effect_key) DO NOTHING RETURNING job_id, effect_key`, [id, leaseToken, effectKey]);
+  return (result.rows[0] as { job_id: string; effect_key: string } | undefined) ?? null;
 }
