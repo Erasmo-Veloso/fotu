@@ -63,18 +63,47 @@ export async function renewJobLease(id: string, leaseToken: string, leaseSeconds
 
 type Queryable = { query(sql: string, values: unknown[]): Promise<{ rows: unknown[] }> };
 
-// Effect consumers must use the returned claim as their idempotency key and
-// apply the effect in the same PostgreSQL transaction, or in a downstream
-// system that also deduplicates by (jobId, effectKey). A missing row means the
-// lease is stale or that effect key was already claimed; neither may proceed.
+// For PostgreSQL effects, pass the same transaction client and apply/complete
+// the effect before commit. For external effects, commit the pending claim,
+// send a stable `${id}:${effectKey}` idempotency key downstream, then complete;
+// release known failures, while crashes become retryable after lease expiry.
 export async function claimJobEffect(id: string, leaseToken: string, effectKey: string, db: Queryable = pool) {
+  const result = await db.query(`WITH active_job AS MATERIALIZED (
+      SELECT id, lease_token, lease_expires_at FROM processing_jobs
+      WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now()
+      FOR UPDATE
+    )
+    INSERT INTO processing_job_effects (job_id, effect_key, lease_token, lease_expires_at)
+    SELECT id, $3, lease_token, lease_expires_at FROM active_job
+    ON CONFLICT (job_id, effect_key) DO UPDATE SET lease_token = EXCLUDED.lease_token,
+      lease_expires_at = EXCLUDED.lease_expires_at, claimed_at = now()
+      WHERE processing_job_effects.status = 'pending' AND processing_job_effects.lease_expires_at <= now()
+    RETURNING job_id, effect_key`, [id, leaseToken, effectKey]);
+  return (result.rows[0] as { job_id: string; effect_key: string } | undefined) ?? null;
+}
+
+export async function completeJobEffect(id: string, leaseToken: string, effectKey: string, db: Queryable = pool) {
   const result = await db.query(`WITH active_job AS MATERIALIZED (
       SELECT id, lease_token FROM processing_jobs
       WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now()
       FOR UPDATE
     )
-    INSERT INTO processing_job_effects (job_id, effect_key, lease_token)
-    SELECT id, $3, lease_token FROM active_job
-    ON CONFLICT (job_id, effect_key) DO NOTHING RETURNING job_id, effect_key`, [id, leaseToken, effectKey]);
+    UPDATE processing_job_effects e SET status = 'completed', completed_at = now()
+    FROM active_job j WHERE e.job_id = j.id AND e.effect_key = $3 AND e.status = 'pending'
+      AND e.lease_token = j.lease_token AND e.lease_expires_at > now()
+    RETURNING e.job_id, e.effect_key`, [id, leaseToken, effectKey]);
+  return (result.rows[0] as { job_id: string; effect_key: string } | undefined) ?? null;
+}
+
+export async function releaseJobEffect(id: string, leaseToken: string, effectKey: string, db: Queryable = pool) {
+  const result = await db.query(`WITH active_job AS MATERIALIZED (
+      SELECT id, lease_token FROM processing_jobs
+      WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now()
+      FOR UPDATE
+    )
+    UPDATE processing_job_effects e SET lease_expires_at = now()
+    FROM active_job j WHERE e.job_id = j.id AND e.effect_key = $3 AND e.status = 'pending'
+      AND e.lease_token = j.lease_token AND e.lease_expires_at > now()
+    RETURNING e.job_id, e.effect_key`, [id, leaseToken, effectKey]);
   return (result.rows[0] as { job_id: string; effect_key: string } | undefined) ?? null;
 }

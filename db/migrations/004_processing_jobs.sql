@@ -26,7 +26,11 @@ CREATE INDEX processing_jobs_claim_idx ON processing_jobs(available_at, created_
 CREATE TABLE processing_job_effects (
   job_id uuid NOT NULL REFERENCES processing_jobs(id) ON DELETE CASCADE,
   effect_key text NOT NULL CHECK (length(effect_key) BETWEEN 1 AND 200),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
   lease_token uuid NOT NULL,
+  lease_expires_at timestamptz NOT NULL,
   claimed_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (job_id, effect_key)
+  completed_at timestamptz,
+  PRIMARY KEY (job_id, effect_key),
+  CHECK ((status = 'completed') = (completed_at IS NOT NULL))
 );

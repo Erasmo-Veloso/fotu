@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createJobHandlers, type JobProgress, type JobStore } from "../lib/jobs/handlers";
-import { claimJobEffect, type JobOutcome } from "../lib/jobs/store";
+import { claimJobEffect, completeJobEffect, releaseJobEffect, type JobOutcome } from "../lib/jobs/store";
 
 const job: JobProgress = { public_id: "job-1", asset_public_id: "asset-1", purpose: "index_asset", status: "queued", attempts: 0, max_attempts: 5, available_at: "2026-01-01T00:00:00Z", last_error: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", completed_at: null };
 function fixture(account: { id: string } | null = { id: "account-a" }) {
@@ -48,25 +48,32 @@ describe("processing job API", () => {
     assert.match(store, /WHEN NOT \$4 OR attempts >= max_attempts THEN 'failed'/);
     assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)\s+FOR UPDATE/);
     assert.match(migration, /PRIMARY KEY \(job_id, effect_key\)/);
+    assert.match(migration, /status text NOT NULL DEFAULT 'pending' CHECK \(status IN \('pending', 'completed'\)\)/);
   });
-  it("rejects effects for expired or stale lease tokens and deduplicates effect keys", async () => {
+  it("retries a released downstream failure with the same key and rejects completed duplicates", async () => {
     const activeToken = "active-token";
-    const claimed = new Set<string>();
+    let effect: { status: "pending" | "completed"; token: string; expired: boolean } | null = null;
     const calls: Array<{ sql: string; values: unknown[] }> = [];
     const db = { async query(sql: string, values: unknown[]) {
       calls.push({ sql, values });
       const [id, token, effectKey] = values as string[];
       if (id !== "job-1" || token !== activeToken || !sql.includes("lease_expires_at > now()")) return { rows: [] };
-      const key = `${id}:${effectKey}`;
-      if (claimed.has(key)) return { rows: [] };
-      claimed.add(key);
+      if (effect && effect.status === "pending" && effect.expired && sql.includes("INSERT INTO")) effect = { status: "pending", token, expired: false };
+      else if (!effect && sql.includes("INSERT INTO")) effect = { status: "pending", token, expired: false };
+      else if (effect?.status === "pending" && effect.token === token && sql.includes("SET status = 'completed'")) effect = { ...effect, status: "completed" };
+      else if (effect?.status === "pending" && effect.token === token && sql.includes("SET lease_expires_at = now()")) effect = { ...effect, expired: true };
+      else return { rows: [] };
       return { rows: [{ job_id: id, effect_key: effectKey }] };
     } };
     assert.equal(await claimJobEffect("job-1", "expired-token", "write-index", db), null);
     assert.deepEqual(await claimJobEffect("job-1", activeToken, "write-index", db), { job_id: "job-1", effect_key: "write-index" });
     assert.equal(await claimJobEffect("job-1", activeToken, "write-index", db), null);
-    assert.equal(calls.length, 3);
-    assert.match(calls[0].sql, /ON CONFLICT \(job_id, effect_key\) DO NOTHING/);
+    assert.deepEqual(await releaseJobEffect("job-1", activeToken, "write-index", db), { job_id: "job-1", effect_key: "write-index" });
+    assert.deepEqual(await claimJobEffect("job-1", activeToken, "write-index", db), { job_id: "job-1", effect_key: "write-index" });
+    assert.deepEqual(await completeJobEffect("job-1", activeToken, "write-index", db), { job_id: "job-1", effect_key: "write-index" });
+    assert.equal(await claimJobEffect("job-1", activeToken, "write-index", db), null);
+    assert.equal(calls.length, 7);
+    assert.match(calls[0].sql, /ON CONFLICT \(job_id, effect_key\) DO UPDATE/);
   });
   it("serializes effect claims with recovery and rejects the old token after recovery wins", async () => {
     let lease: { status: "running" | "queued"; token: string | null } = { status: "running", token: "lease-before-recovery" };
