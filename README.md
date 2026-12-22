@@ -33,7 +33,7 @@ O projecto está na fase de definição técnica e preparação do MVP. O primei
 
 ### Serviços locais
 
-Na raiz do repositório, copie o exemplo de variáveis e inicie PostgreSQL, Redis e armazenamento S3 compatível (MinIO):
+Na raiz do repositório, copie o exemplo de variáveis e inicie PostgreSQL, Redis e armazenamento S3 compatível:
 
 ```bash
 cp .env.example .env.local
@@ -41,16 +41,15 @@ docker compose up -d
 docker compose ps
 ```
 
-O Compose cria automaticamente o bucket `fotu-local` quando o MinIO fica saudável. Os serviços ficam disponíveis no host em:
+O Compose usa o S3Mock da Adobe para armazenamento S3 local. O bucket `fotu-local` é criado no arranque. O S3Mock implementa um subconjunto da API S3 para desenvolvimento e integração local; use path-style access. Os serviços ficam disponíveis apenas no host local:
 
 | Serviço | Endereço local | Credenciais |
 | --- | --- | --- |
 | PostgreSQL | `localhost:5432` | `fotu` / `fotu_local`, base `fotu` |
 | Redis | `localhost:6379` | sem palavra-passe |
-| MinIO S3 | `http://localhost:9000` | `fotu_local` / `fotu_local_secret` |
-| Consola MinIO | `http://localhost:9001` | `fotu_local` / `fotu_local_secret` |
+| S3Mock | `http://localhost:9090` | quaisquer credenciais de teste |
 
-Os valores de `.env.example` são credenciais exclusivamente locais. Não os reutilize fora do ambiente de desenvolvimento. O ficheiro `.env.local` é ignorado pelo Git.
+As credenciais S3 de `.env.example` são valores de teste aceites pelo S3Mock. Não as reutilize fora do ambiente de desenvolvimento. O ficheiro `.env.local` é ignorado pelo Git. PostgreSQL, Redis e S3Mock estão ligados a `127.0.0.1` e não ficam expostos na rede.
 
 Para iniciar a aplicação Next.js:
 
