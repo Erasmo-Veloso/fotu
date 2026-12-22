@@ -33,9 +33,9 @@ export default function Home() {
 
         <div className="hero-visual" aria-label="Momentos de eventos organizados pela Fotu">
           <div className="photo-stack">
-            <Image className="photo-card photo-card-back" src="/hero-conference.png" alt="Fotógrafa num evento profissional" width={1024} height={1536} />
-            <Image className="photo-card photo-card-middle" src="/hero-graduation.png" alt="Família a celebrar uma graduação" width={1024} height={1536} />
-            <Image className="photo-card photo-card-front" src="/hero-wedding.png" alt="Amigos a celebrar num casamento" width={1024} height={1536} priority />
+            <Image className="photo-card photo-card-back" src="/hero-conference.jpg" alt="Participantes num evento profissional" width={5260} height={3507} />
+            <Image className="photo-card photo-card-middle" src="/hero-graduation.jpg" alt="Família a celebrar uma graduação" width={5192} height={3586} />
+            <Image className="photo-card photo-card-front" src="/hero-wedding.jpg" alt="Casal a celebrar um casamento" width={4000} height={5000} priority />
             <span className="photo-label">encontrámos<br /><strong>o seu momento</strong></span>
             <span className="floating-pill">✦ 24 fotografias suas</span>
           </div>
