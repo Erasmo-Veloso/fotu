@@ -1,5 +1,6 @@
-import { createPublicSearchHandlers } from "@/lib/search/handlers";
+import { createPublicSearchHandlers, SEARCH_NOTICE_VERSION } from "@/lib/search/handlers";
 import { publicSearchStore } from "@/lib/search/store";
+import { getLoginRateLimiter } from "@/lib/auth/rate-limit";
 
 export const dynamic = "force-dynamic";
 const provider = {
@@ -18,8 +19,9 @@ const provider = {
     return response.json();
   },
 };
-const handlers = createPublicSearchHandlers(publicSearchStore, provider, process.env.FACE_SEARCH_NOTICE_VERSION ?? "selfie-search-v1");
+const handlers = createPublicSearchHandlers(publicSearchStore, provider, SEARCH_NOTICE_VERSION, getLoginRateLimiter());
 type Context = { params: Promise<{ publicId: string }> };
+export async function GET() { return handlers.NOTICE(); }
 export async function POST(request: Request, context: Context) {
   return handlers.POST(request, (await context.params).publicId);
 }

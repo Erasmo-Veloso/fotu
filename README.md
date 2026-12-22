@@ -84,3 +84,9 @@ Login is limited to five attempts per 15-minute window per trusted-client/email 
 ### Stale upload cleanup
 
 Pending uploads expire 24 hours after they are requested. Schedule a daily `POST` to `/api/internal/assets/cleanup` with `Authorization: Bearer $ASSET_CLEANUP_SECRET`. The endpoint has no unauthenticated mode: set a long random `ASSET_CLEANUP_SECRET` in the server environment and keep it in the scheduler's secret store. Expired staging objects are deleted and their asset records become `rejected`; interrupted cleanup claims are retried after five minutes.
+
+### Pesquisa por selfie
+
+The public API exposes `GET /api/public/events/{publicId}/search` for the server-defined consent notice and `POST` on the same path for a multipart request containing `consent=true`, the exact returned `consent_version`, and `selfie`. Search is restricted to published events with face indexing and event biometric authorization enabled. Search attempts are limited to five per 15 minutes per client and event; production requires the trusted proxy setting and Redis used by the login limiter. Configure `FOTU_FACE_SEARCH_URL` and `FOTU_FACE_SEARCH_TOKEN` for the private worker endpoint.
+
+Selfie bytes are size-limited, decoded with Sharp under pixel and dimension limits, forwarded only after consent is stored, and held in memory only. Consent and result rows expire after 15 minutes. The included GitHub Actions workflow invokes the protected cleanup endpoint every five minutes and retries transient failures three times; configure repository secrets `APP_ORIGIN` and `SEARCH_CLEANUP_SECRET`, with the latter also set on the application. The endpoint is safe to retry. The notice explains the event-photo search purpose and that matching is not civil identity verification or authentication.
