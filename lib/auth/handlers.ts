@@ -24,8 +24,13 @@ export function createLoginHandler(deps: LoginDependencies) {
       const trustedIp = request.headers.get(trustedIpHeader)?.trim();
       if (trustedIp) rateLimitKeys.push(`ip:${trustedIp}`);
     }
+    let aggregateAllowed: boolean;
     let allowed: boolean;
-    try { allowed = await deps.rateLimiter.allow(rateLimitKeys); }
+    try {
+      aggregateAllowed = await deps.rateLimiter.allowAggregate();
+      if (!aggregateAllowed) return Response.json({ error: "E-mail ou palavra-passe incorrectos." }, { status: 429 });
+      allowed = await deps.rateLimiter.allow(rateLimitKeys);
+    }
     catch { return Response.json({ error: "Serviço temporariamente indisponível." }, { status: 503 }); }
     const account = await deps.findAccount(normalizedEmail);
     const matches = await deps.comparePassword(password, account?.password_hash ?? DUMMY_PASSWORD_HASH);
