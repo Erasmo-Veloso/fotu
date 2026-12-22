@@ -1,4 +1,5 @@
 import { pool } from "@/lib/auth/store";
+import Link from "next/link";
 import Gallery from "./gallery";
 
 export const dynamic = "force-dynamic";
@@ -8,5 +9,5 @@ export default async function PublicEvent({ params }: { params: Promise<{ public
     AND face_indexing_enabled = true AND face_biometric_processing_authorized = true`, [publicId]);
   const event = result.rows[0] as { title: string; description: string } | undefined;
   if (!event) return <main className="site-shell"><p className="eyebrow">Fotu</p><h1>Este evento não está disponível.</h1></main>;
-  return <main className="site-shell public-gallery"><nav className="nav"><a className="brand" href="/" aria-label="Fotu, início"><span className="brand-mark" aria-hidden="true">↗</span>fotu</a><span className="nav-note">Galeria do evento</span></nav><header className="gallery-heading"><p className="eyebrow">A sua galeria</p><h1>{event.title}</h1>{event.description && <p className="hero-description">{event.description}</p>}</header><Gallery publicId={publicId}/></main>;
+  return <main className="site-shell public-gallery"><nav className="nav"><Link className="brand" href="/" aria-label="Fotu, início"><span className="brand-mark" aria-hidden="true">↗</span>fotu</Link><span className="nav-note">Galeria do evento</span></nav><header className="gallery-heading"><p className="eyebrow">A sua galeria</p><h1>{event.title}</h1>{event.description && <p className="hero-description">{event.description}</p>}</header><Gallery publicId={publicId}/></main>;
 }
