@@ -53,7 +53,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
   function clearSearch() {
     const activeRequestId = searchRequestId.current;
     searchGeneration.current.invalidate(); searchAbort.current?.abort(); searchAbort.current = null; setBusy(false);
-    activeSessionRef.current = ""; searchRequestId.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setError("");
+    activeSessionRef.current = ""; searchRequestId.current = ""; setConsent(false); setMatches(null); setSession(""); setUrls({}); setImageErrors({}); setDownloadErrors({}); setError("");
     if (activeRequestId) void revokeRequest(activeRequestId);
   }
   async function loadNotice() {
@@ -67,7 +67,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
     const generation = searchGeneration.current.begin();
     const controller = new AbortController(); searchAbort.current = controller;
     const requestId = crypto.randomUUID(); searchRequestId.current = requestId;
-    setBusy(true); setError(""); setMatches(null);
+    setBusy(true); setError(""); setMatches(null); setDownloadErrors({});
     try {
       const form = new FormData(event.currentTarget); form.set("consent", "true"); form.set("consent_version", "selfie-search-v1"); form.set("request_id", requestId);
       setMatches(null); setSession(""); setUrls({});
