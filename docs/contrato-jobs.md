@@ -1,6 +1,6 @@
 # Contrato entre API e worker: jobs v1
 
-Este documento e `contracts/jobs/v1/face-index.json` definem a fronteira versionada entre a API TypeScript e o worker Python. O fixture JSON é partilhado pelos testes dos dois serviços. Os validadores estão em `app/lib/contracts/jobs.ts` e `worker/src/fotu_worker/contracts.py`.
+Este documento e os fixtures em `contracts/jobs/v1/` definem a fronteira versionada entre a API TypeScript e o worker Python. Os fixtures JSON são partilhados pelos testes dos dois serviços. Os validadores estão em `lib/contracts/jobs.ts` e `worker/src/fotu_worker/contracts.py`.
 
 ## Envelope
 
@@ -22,7 +22,7 @@ Todo o acesso e resultado é limitado ao `event_id` do job; referências de asse
 
 ## Erro
 
-O resultado interno da tentativa é `{class: "transient" | "permanent", code: string, message: string}` e é validado por `isJobErrorV1` / `parse_job_error_v1`. `code` é estável e não contém dados pessoais; `message` é sanitizada e limitada a 2000 caracteres. Sucesso não tem erro. A base actual conserva apenas `last_error` sanitizado; consumidores não devem depender de texto livre para lógica. Falhas de validação do contrato são permanentes (`invalid_contract` ou `unsupported_contract_version`).
+O resultado de falha v1 é `{code: JobErrorCode, retryable: boolean}`, validado por `isJobErrorV1` / `parse_job_error_v1`; os códigos permitidos estão fechados no código-fonte e exemplificados em `contracts/jobs/v1/job-error.json`. Não há campo de mensagem. Excepções nunca são transportadas nem persistidas. O código `last_error` contém somente um dos códigos seguros. A API converte códigos em texto de interface localmente. Sucesso não tem erro. Falhas de validação são permanentes (`invalid_contract`, `unsupported_contract_version`); `processing_failed` e `storage_unavailable` são retryable; `authorization_denied`, `asset_unavailable` e `processing_rejected` são permanentes; `lease_expired` descreve recuperação por expiração.
 
 ## Evolução
 

@@ -9,6 +9,12 @@ from typing import Any
 
 JOB_CONTRACT_VERSION = "1.0.0"
 _OPAQUE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+_UTC_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
+JOB_ERROR_CODES = frozenset({
+    "invalid_contract", "unsupported_contract_version", "authorization_denied",
+    "asset_unavailable", "storage_unavailable", "processing_failed", "lease_expired",
+    "processing_rejected",
+})
 
 
 @dataclass(frozen=True)
@@ -29,20 +35,18 @@ class FaceIndexJobV1:
 
 @dataclass(frozen=True)
 class JobErrorV1:
-    error_class: str
     code: str
-    message: str
+    retryable: bool
 
 
 def parse_job_error_v1(value: Any) -> JobErrorV1:
-    if not isinstance(value, dict) or value.get("class") not in {"transient", "permanent"}:
-        raise ValueError("invalid error class")
-    code, message = value.get("code"), value.get("message")
-    if not isinstance(code, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", code):
+    if not isinstance(value, dict) or set(value) != {"code", "retryable"}:
+        raise ValueError("invalid error fields")
+    if value.get("code") not in JOB_ERROR_CODES:
         raise ValueError("invalid error code")
-    if not isinstance(message, str) or len(message) > 2000:
-        raise ValueError("invalid error message")
-    return JobErrorV1(value["class"], code, message)
+    if not isinstance(value.get("retryable"), bool):
+        raise ValueError("invalid retryable metadata")
+    return JobErrorV1(value["code"], value["retryable"])
 
 
 def parse_face_index_job_v1(value: Any) -> FaceIndexJobV1:
@@ -54,7 +58,7 @@ def parse_face_index_job_v1(value: Any) -> FaceIndexJobV1:
         if not isinstance(value.get(field), str) or not _OPAQUE_ID.fullmatch(value[field]):
             raise ValueError(f"invalid {field}")
     created_at = value.get("created_at")
-    if not isinstance(created_at, str):
+    if not isinstance(created_at, str) or not _UTC_TIMESTAMP.fullmatch(created_at):
         raise ValueError("invalid created_at")
     try:
         datetime.fromisoformat(created_at.replace("Z", "+00:00"))
@@ -63,6 +67,8 @@ def parse_face_index_job_v1(value: Any) -> FaceIndexJobV1:
     payload = value.get("payload")
     if not isinstance(payload, dict):
         raise ValueError("invalid payload")
+    if "group_ids" not in payload:
+        raise ValueError("missing group_ids")
     asset_id, groups = payload.get("asset_id"), payload.get("group_ids")
     if not isinstance(asset_id, str) or not _OPAQUE_ID.fullmatch(asset_id):
         raise ValueError("invalid asset_id")

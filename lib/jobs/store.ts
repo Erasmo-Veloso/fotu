@@ -38,20 +38,20 @@ export async function recoverExpiredLeases() {
   await pool.query(`UPDATE processing_jobs SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
     available_at = CASE WHEN attempts >= max_attempts THEN available_at ELSE now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') END,
     lease_token = NULL, lease_expires_at = NULL, completed_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
-    last_error = 'Worker lease expired', updated_at = now() WHERE status = 'running' AND lease_expires_at <= now()`);
+    last_error = 'lease_expired', updated_at = now() WHERE status = 'running' AND lease_expires_at <= now()`);
 }
 
-export type JobOutcome = { kind: "success" } | { kind: "failure"; retryability: "transient" | "permanent"; error: string };
+export type JobOutcome = { kind: "success" } | { kind: "failure"; code: import("@/lib/contracts/jobs").JobErrorCode; retryable: boolean };
 
 export async function finishJob(id: string, leaseToken: string, outcome: JobOutcome) {
   const failed = outcome.kind === "failure";
-  const retryable = failed && outcome.retryability === "transient";
+  const retryable = failed && outcome.retryable;
   const result = await pool.query(`UPDATE processing_jobs SET
     status = CASE WHEN NOT $3 THEN 'succeeded' WHEN NOT $4 OR attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
     available_at = CASE WHEN $4 AND attempts < max_attempts THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') ELSE available_at END,
-    lease_token = NULL, lease_expires_at = NULL, last_error = CASE WHEN $3 THEN left($5, 2000) ELSE NULL END,
+    lease_token = NULL, lease_expires_at = NULL, last_error = CASE WHEN $3 THEN $5 ELSE NULL END,
     completed_at = CASE WHEN NOT $3 OR NOT $4 OR attempts >= max_attempts THEN now() ELSE NULL END, updated_at = now()
-    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING status`, [id, leaseToken, failed, retryable, outcome.kind === "failure" ? outcome.error : null]);
+    WHERE id = $1 AND status = 'running' AND lease_token = $2 AND lease_expires_at > now() RETURNING status`, [id, leaseToken, failed, retryable, outcome.kind === "failure" ? outcome.code : null]);
   return (result.rows[0] as { status: string } | undefined) ?? null;
 }
 

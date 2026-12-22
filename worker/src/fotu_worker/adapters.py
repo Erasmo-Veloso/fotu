@@ -8,6 +8,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
+from .contracts import JOB_ERROR_CODES
 from .indexing import FaceIndexJob, PermanentIndexError, TransientIndexError
 
 
@@ -62,7 +63,7 @@ class PostgresJobQueue:
                          ELSE now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second') END,
                        lease_token = NULL, lease_expires_at = NULL,
                        completed_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
-                       last_error = 'Worker lease expired', updated_at = now()
+                       last_error = 'lease_expired', updated_at = now()
                      WHERE status = 'running' AND purpose = %s AND lease_expires_at <= now()
                      RETURNING id
                    ), candidate AS (
@@ -85,6 +86,8 @@ class PostgresJobQueue:
     def finish(self, job_id: str, lease_token: str, status: str, error: str | None = None) -> bool:
         if status not in {"success", "transient", "permanent"}:
             raise ValueError("unsupported job outcome")
+        if status != "success" and error not in JOB_ERROR_CODES:
+            raise ValueError("unsupported job error code")
         with self.pool.connection() as conn:
             row = conn.execute(
                 """UPDATE processing_jobs SET
@@ -95,7 +98,7 @@ class PostgresJobQueue:
                        THEN now() + (LEAST(300, 2 ^ attempts)::integer * interval '1 second')
                        ELSE available_at END,
                      lease_token = NULL, lease_expires_at = NULL,
-                     last_error = CASE WHEN %s = 'success' THEN NULL ELSE left(%s, 2000) END,
+                     last_error = CASE WHEN %s = 'success' THEN NULL ELSE %s END,
                      completed_at = CASE WHEN %s = 'success' OR %s = 'permanent'
                        OR attempts >= max_attempts THEN now() ELSE NULL END,
                      updated_at = now()

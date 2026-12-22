@@ -41,10 +41,10 @@ describe("processing job API", () => {
   it("classifies permanent failures as terminal and transient failures as retryable", async () => {
     const migration = await readFile(new URL("../db/migrations/004_processing_jobs.sql", import.meta.url), "utf8");
     const store = await readFile(new URL("../lib/jobs/store.ts", import.meta.url), "utf8");
-    const permanent: JobOutcome = { kind: "failure", retryability: "permanent", error: "unsupported format" };
-    const transient: JobOutcome = { kind: "failure", retryability: "transient", error: "storage unavailable" };
-    assert.equal(permanent.retryability, "permanent");
-    assert.equal(transient.retryability, "transient");
+    const permanent: JobOutcome = { kind: "failure", retryable: false, code: "processing_rejected" };
+    const transient: JobOutcome = { kind: "failure", retryable: true, code: "storage_unavailable" };
+    assert.equal(permanent.retryable, false);
+    assert.equal(transient.retryable, true);
     assert.match(store, /WHEN NOT \$4 OR attempts >= max_attempts THEN 'failed'/);
     assert.match(store, /WHERE id = \$1 AND status = 'running' AND lease_token = \$2 AND lease_expires_at > now\(\)\s+FOR UPDATE/);
     assert.match(migration, /PRIMARY KEY \(job_id, effect_key\)/);

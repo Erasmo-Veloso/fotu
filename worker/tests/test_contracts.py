@@ -14,12 +14,12 @@ def test_worker_accepts_shared_face_index_v1_fixture():
 
 
 def test_worker_validates_versioned_error_schema():
-    error = parse_job_error_v1(
-        {"class": "permanent", "code": "invalid_contract", "message": "Rejected"}
-    )
-    assert error.error_class == "permanent"
+    fixture_path = Path(__file__).parents[2] / "contracts/jobs/v1/job-error.json"
+    error = parse_job_error_v1(json.loads(fixture_path.read_text()))
+    assert error.code == "storage_unavailable"
+    assert error.retryable is True
     with pytest.raises(ValueError):
-        parse_job_error_v1({"class": "other", "code": "bad", "message": "Rejected"})
+        parse_job_error_v1({"code": "storage_unavailable", "retryable": True, "message": "unsafe"})
 
 
 @pytest.mark.parametrize("patch", [
@@ -32,3 +32,25 @@ def test_worker_rejects_unsupported_or_non_opaque_values(patch):
     fixture.update(patch)
     with pytest.raises(ValueError):
         parse_face_index_job_v1(fixture)
+
+
+@pytest.mark.parametrize("created_at", [
+    "2026-01-02", "2026-01-02T03:04:05", "2026-01-02T03:04:05+00:00",
+    "2026-01-02T03:04:05+01:00",
+])
+def test_worker_rejects_non_utc_timestamp_forms(created_at):
+    fixture_path = Path(__file__).parents[2] / "contracts/jobs/v1/face-index.json"
+    fixture = json.loads(fixture_path.read_text())
+    fixture["created_at"] = created_at
+    with pytest.raises(ValueError):
+        parse_face_index_job_v1(fixture)
+
+
+def test_worker_requires_group_ids_and_accepts_explicit_null_or_array():
+    fixture_path = Path(__file__).parents[2] / "contracts/jobs/v1/face-index.json"
+    fixture = json.loads(fixture_path.read_text())
+    del fixture["payload"]["group_ids"]
+    with pytest.raises(ValueError):
+        parse_face_index_job_v1(fixture)
+    fixture["payload"]["group_ids"] = ["group_1"]
+    assert parse_face_index_job_v1(fixture).payload.group_ids == ("group_1",)
