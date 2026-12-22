@@ -88,6 +88,7 @@ export default function Gallery({ publicId }: { publicId: string }) {
       if (!response.ok) throw new Error("A sessão expirou ou o descarregamento não está disponível.");
       const body = await response.json() as { url?: string };
       if (!body.url) throw new Error("Não foi possível obter o endereço temporário.");
+      setError("");
       window.location.assign(body.url);
     } catch (reason) {
       setDownloadErrors((state) => ({ ...state, [assetId]: true }));
