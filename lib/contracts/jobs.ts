@@ -7,6 +7,16 @@ export const JOB_ERROR_CODES = [
   "processing_rejected",
 ] as const;
 export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
+export const JOB_ERROR_RETRYABLE: Record<JobErrorCode, boolean> = {
+  invalid_contract: false,
+  unsupported_contract_version: false,
+  authorization_denied: false,
+  asset_unavailable: false,
+  storage_unavailable: true,
+  processing_failed: true,
+  lease_expired: true,
+  processing_rejected: false,
+};
 export type JobErrorV1 = { code: JobErrorCode; retryable: boolean };
 
 export type FaceIndexJobV1 = {
@@ -46,5 +56,6 @@ export function isJobErrorV1(value: unknown): value is JobErrorV1 {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const error = value as Record<string, unknown>;
   return Object.keys(error).length === 2 && Object.hasOwn(error, "code") && Object.hasOwn(error, "retryable")
-    && JOB_ERROR_CODES.includes(error.code as JobErrorCode) && typeof error.retryable === "boolean";
+    && JOB_ERROR_CODES.includes(error.code as JobErrorCode)
+    && error.retryable === JOB_ERROR_RETRYABLE[error.code as JobErrorCode];
 }

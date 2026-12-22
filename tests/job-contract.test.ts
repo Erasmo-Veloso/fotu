@@ -20,4 +20,8 @@ test("API accepts the shared face-index v1 fixture", () => {
   assert.equal(isJobErrorV1(errorFixture), true);
   assert.equal(isJobErrorV1({ ...errorFixture, message: "https://signed.example/private" }), false);
   assert.equal(isJobErrorV1({ code: "unknown_code", retryable: false }), false);
+  assert.equal(isJobErrorV1({ code: "authorization_denied", retryable: true }), false);
+  assert.equal(isJobErrorV1({ code: "processing_failed", retryable: false }), false);
+  assert.equal(isJobErrorV1({ code: "authorization_denied", retryable: false }), true);
+  assert.equal(isJobErrorV1({ code: "processing_failed", retryable: true }), true);
 });

@@ -20,6 +20,15 @@ def test_worker_validates_versioned_error_schema():
     assert error.retryable is True
     with pytest.raises(ValueError):
         parse_job_error_v1({"code": "storage_unavailable", "retryable": True, "message": "unsafe"})
+    for invalid_error in (
+        {"code": "authorization_denied", "retryable": True},
+        {"code": "processing_failed", "retryable": False},
+    ):
+        with pytest.raises(ValueError):
+            parse_job_error_v1(invalid_error)
+    permanent = parse_job_error_v1({"code": "authorization_denied", "retryable": False})
+    assert permanent.retryable is False
+    assert parse_job_error_v1({"code": "processing_failed", "retryable": True}).retryable is True
 
 
 @pytest.mark.parametrize("patch", [

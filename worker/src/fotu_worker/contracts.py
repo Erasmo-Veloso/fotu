@@ -15,6 +15,16 @@ JOB_ERROR_CODES = frozenset({
     "asset_unavailable", "storage_unavailable", "processing_failed", "lease_expired",
     "processing_rejected",
 })
+JOB_ERROR_RETRYABLE = {
+    "invalid_contract": False,
+    "unsupported_contract_version": False,
+    "authorization_denied": False,
+    "asset_unavailable": False,
+    "storage_unavailable": True,
+    "processing_failed": True,
+    "lease_expired": True,
+    "processing_rejected": False,
+}
 
 
 @dataclass(frozen=True)
@@ -44,7 +54,7 @@ def parse_job_error_v1(value: Any) -> JobErrorV1:
         raise ValueError("invalid error fields")
     if value.get("code") not in JOB_ERROR_CODES:
         raise ValueError("invalid error code")
-    if not isinstance(value.get("retryable"), bool):
+    if value.get("retryable") is not JOB_ERROR_RETRYABLE[value["code"]]:
         raise ValueError("invalid retryable metadata")
     return JobErrorV1(value["code"], value["retryable"])
 
