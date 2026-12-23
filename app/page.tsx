@@ -1,11 +1,13 @@
 import Link from "next/link";
 import Image from "next/image";
+import HeroVideo from "./hero-video";
+import MotionIcon from "./motion-icons";
 
 const steps = [
-  ["01", "Importe do Google Drive", "Cole a ligação da pasta no Fotu Studio e autorize o acesso ao Drive. As fotografias das subpastas também são importadas."],
-  ["02", "Prepare a galeria", "Organize o evento e active a pesquisa por selfie quando tiver a autorização necessária."],
-  ["03", "Partilhe o link", "Publique a galeria e envie o link ao organizador ou aos participantes. Cada pessoa pode procurar e descarregar as suas fotografias."],
-];
+  ["folder", "Importe do Google Drive", "Cole a ligação da pasta no Fotu Studio e autorize o acesso ao Drive. As fotografias das subpastas também são importadas."],
+  ["grid", "Prepare a galeria", "Organize o evento e active a pesquisa por selfie quando tiver a autorização necessária."],
+  ["link", "Partilhe o link", "Publique a galeria e envie o link ao organizador ou aos participantes. Cada pessoa pode procurar e descarregar as suas fotografias."],
+] as const;
 
 export default function Home() {
   return <main className="site-shell marketing">
@@ -29,20 +31,12 @@ export default function Home() {
         </div>
         <p className="marketing-note drive-note"><Image src="/google-drive.svg" alt="" width={20} height={20} /> Importação directa do Google Drive</p>
       </div>
-      <div className="hero-visual" aria-label="Exemplos de fotografias de eventos">
-        <div className="photo-stack">
-          <Image className="photo-card photo-card-back" src="/hero-conference.jpg" alt="Participantes num evento profissional" width={5260} height={3507} />
-          <Image className="photo-card photo-card-middle" src="/hero-graduation.jpg" alt="Família a celebrar uma graduação" width={5192} height={3586} />
-          <Image className="photo-card photo-card-front" src="/hero-wedding.jpg" alt="Casal a celebrar um casamento" width={4000} height={5000} priority />
-          <span className="photo-label">Fotu Studio<br /><strong>Galeria do evento</strong></span>
-          <span className="floating-pill">Link para partilhar</span>
-        </div>
-      </div>
+      <HeroVideo />
     </section>
     <section className="process" id="como-funciona" aria-labelledby="process-title">
       <div className="section-heading"><div><p className="eyebrow">Como funciona</p><h2 id="process-title">Da pasta à galeria.</h2></div></div>
-      <div className="steps">{steps.map(([number, title, description]) => <article className="step" key={number}>
-        <span className="step-number">{number}</span><h3>{title}</h3><p>{description}</p>
+      <div className="steps">{steps.map(([icon, title, description]) => <article className="step" key={icon}>
+        <MotionIcon name={icon} /><h3>{title}</h3><p>{description}</p>
       </article>)}</div>
     </section>
     <section className="marketing-value">
@@ -50,7 +44,7 @@ export default function Home() {
         <p>O fotógrafo gere os eventos no Fotu Studio. Os participantes acedem à galeria pelo link que partilha e podem pesquisar as fotografias do evento.</p>
         <Link className="button button-primary" href="/login">Entrar no Studio <span aria-hidden="true">→</span></Link>
       </div>
-      <div className="source-note"><strong>As suas fotografias, de onde estiverem</strong><p>Importe directamente do Google Drive ou carregue ficheiros do computador. Para o WeTransfer, descarregue os ficheiros e seleccione-os no Studio.</p></div>
+      <div className="source-note"><MotionIcon name="selfie" /><strong>Cada convidado encontra-se</strong><p>Com uma selfie, e com o seu consentimento, cada pessoa procura as suas fotografias na galeria do evento.</p><strong>As suas fotografias, de onde estiverem</strong><p>Importe directamente do Google Drive ou carregue ficheiros do computador. Para o WeTransfer, descarregue os ficheiros e seleccione-os no Studio.</p></div>
     </section>
   </main>;
 }
