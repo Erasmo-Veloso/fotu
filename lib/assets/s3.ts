@@ -1,7 +1,10 @@
-import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { uploadPostConditions, type ObjectInspector, type UploadSigner } from "./handlers";
+import { convertImagePreview } from "./image-preview";
+import { displayObjectKey } from "../uploads/formats";
+import { MAX_PHOTO_BYTES } from "../uploads/limits";
 
 const client = new S3Client({
   region: process.env.S3_REGION ?? "us-east-1",
@@ -19,6 +22,17 @@ export const s3UploadSigner: UploadSigner = {
   },
 };
 export const s3ObjectInspector: ObjectInspector = {
+  async preparePreview(sourceKey, objectKey, etag, contentType) {
+    const result = await client.send(new GetObjectCommand({
+      Bucket: bucket(), Key: sourceKey, ...(etag ? { IfMatch: etag } : {}),
+    }));
+    if (!result.Body || !result.ContentLength || result.ContentLength > MAX_PHOTO_BYTES) throw new Error("Imagem indisponível.");
+    const input = await result.Body.transformToByteArray();
+    const preview = await convertImagePreview(input, contentType);
+    await client.send(new PutObjectCommand({
+      Bucket: bucket(), Key: displayObjectKey(objectKey, contentType), Body: preview, ContentType: "image/jpeg",
+    }));
+  },
   async inspect(key) {
     let head;
     try { head = await client.send(new HeadObjectCommand({ Bucket: bucket(), Key: key })); }

@@ -15,7 +15,14 @@ export const assetStore: AssetStore = {
     return (result.rows[0] as { id: string; objectKey: string; stagingKey: string; contentType: string; status: "pending" | "uploaded" | "rejected" | "cleaning" } | undefined) ?? null;
   },
   async setStatus(assetId, status, verifiedSizeBytes) {
-    await pool.query("UPDATE assets SET status = $2, size_bytes = CASE WHEN $2 = 'uploaded' THEN $3 ELSE size_bytes END WHERE id = $1 AND status = 'pending'", [assetId, status, verifiedSizeBytes ?? null]);
+    await pool.query(`WITH updated AS (
+      UPDATE assets SET status = $2, size_bytes = CASE WHEN $2 = 'uploaded' THEN $3 ELSE size_bytes END
+      WHERE id = $1 AND status = 'pending' RETURNING id, event_id, account_id, status
+    )
+    INSERT INTO processing_jobs (account_id, event_id, asset_id, purpose)
+    SELECT a.account_id, a.event_id, a.id, 'face_index' FROM updated a JOIN events e ON e.id = a.event_id
+    WHERE a.status = 'uploaded' AND e.face_indexing_enabled AND e.face_biometric_processing_authorized
+    ON CONFLICT (event_id, asset_id, purpose) DO NOTHING`, [assetId, status, verifiedSizeBytes ?? null]);
   },
   async claimExpiredPending() {
     const result = await pool.query(`

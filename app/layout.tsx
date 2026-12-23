@@ -9,8 +9,8 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Fotu — Find yourself.",
-  description: "Encontre as suas fotografias de eventos em segundos.",
+  title: "Fotu Studio | Galerias para fotógrafos de eventos",
+  description: "Organize as fotografias dos seus eventos, publique galerias e permita que os participantes encontrem as suas fotografias por selfie.",
   icons: { icon: "/brand/favicon.svg" },
 };
 

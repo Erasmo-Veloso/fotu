@@ -23,6 +23,28 @@ O worker reclama um efeito com a combinação `(job_id, effect_key)` e o token d
 - Python 3.12 ou superior
 - `pip` ou `uv`
 
+## Pesquisa e indexação locais em Windows
+
+Na raiz do projecto, descarregue os modelos do OpenCV Zoo e instale as dependências.
+
+```powershell
+python scripts/fetch-face-models.py
+uv sync --locked --directory worker --extra production
+```
+
+Em `.env.local`, configure `FOTU_YUNET_MODEL` e `FOTU_SFACE_MODEL` com os caminhos absolutos dos ficheiros em `worker/models`. Defina `FOTU_FACE_SEARCH_URL=http://127.0.0.1:8081` e um `FOTU_FACE_SEARCH_TOKEN` aleatório de pelo menos 32 caracteres. Use o mesmo token na aplicação e no worker.
+
+Execute cada comando num terminal separado, mantendo a aplicação Next.js activa.
+
+```powershell
+& ./scripts/start-worker.ps1 -Mode face-index
+& ./scripts/start-worker.ps1 -Mode face-search
+```
+
+Os modelos são obtidos do OpenCV Zoo. Consulte as licenças de [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) e [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) antes de distribuir os ficheiros. Indexe apenas fotografias com a autorização aplicável.
+
+Na pesquisa, `FOTU_SEARCH_DETECTION_THRESHOLD` controla a confiança mínima da detecção facial e assume 0,7 por omissão. A indexação mantém 0,9. Valide a detecção e a taxa de falsos positivos com fotografias autorizadas antes de usar em produção.
+
 ## Execução local
 
 ```bash
@@ -85,3 +107,25 @@ configurar limiar e validar todos os grupos no mesmo evento antes de associar.
 
 Embeddings e metadados de modelos são apenas para servidor/worker, segregados por
 evento e nunca são mecanismo de autenticação. Pesos não são incluídos no repositório.
+
+## Pré-visualizações HEIC e RAW
+
+O servidor Next.js converte HEIC/HEIF e RAW DNG, CR2, CR3, NEF e ARW para JPEG
+durante a conclusão do carregamento. O original fica no S3. A galeria e a
+indexação usam a pré-visualização, limitada a 3200 píxeis no lado maior.
+O limite de entrada é 50 MiB e a compatibilidade RAW depende da versão LibRaw
+incluída no rawpy para a câmara utilizada.
+
+Instale as dependências no servidor que executa o Next.js
+
+```bash
+uv sync --locked --extra imaging --directory worker
+```
+
+Se o ambiente do worker também usar a mesma virtualenv, inclua
+`--extra production`. O servidor precisa do directório `worker/src` e do
+executável Python com as dependências de `imaging`. Configure
+`FOTU_IMAGE_PYTHON` com o caminho absoluto do executável se a virtualenv
+estiver noutro local. A conversão usa processos limitados a dois por instância
+e um tempo máximo de 90 segundos. Para grandes volumes, dimensione o servidor
+ou mova esta conversão para uma fila dedicada.

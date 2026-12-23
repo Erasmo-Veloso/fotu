@@ -1,10 +1,11 @@
-import { redirect } from "next/navigation";
-import { resolvePhotographerAccess } from "@/lib/auth/handlers";
 import { getCurrentAccount } from "@/lib/auth/session";
-export const dynamic = "force-dynamic";
+import { eventStore } from "@/lib/events/store";
+import { redirect } from "next/navigation";
+import EventOverview from "./event-overview";
+
 export default async function PhotographerPage() {
-  const access = await resolvePhotographerAccess(getCurrentAccount);
-  if (!access.authorized) redirect("/login");
-  const { account } = access;
-  return <main className="site-shell"><h1>Área do fotógrafo</h1><p>Sessão iniciada como {account.email}.</p><form action="/api/auth/logout" method="post"><button className="button button-primary">Terminar sessão</button></form></main>;
+  const account = await getCurrentAccount();
+  if (!account) redirect("/login");
+  const events = await eventStore.list(account.id);
+  return <EventOverview events={JSON.parse(JSON.stringify(events))} overview />;
 }

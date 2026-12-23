@@ -44,7 +44,14 @@ class OpenCvSFaceProvider:
 
     name = "opencv-sface-yunet"
 
-    def __init__(self, detector_model: str | None = None, recognizer_model: str | None = None):
+    def __init__(
+        self,
+        detector_model: str | None = None,
+        recognizer_model: str | None = None,
+        detection_threshold: float = 0.9,
+    ):
+        if not 0 < detection_threshold <= 1:
+            raise ValueError("Detection threshold must be greater than 0 and at most 1")
         self.detector_path = Path(detector_model or os.getenv("FOTU_YUNET_MODEL", ""))
         self.recognizer_path = Path(recognizer_model or os.getenv("FOTU_SFACE_MODEL", ""))
         missing = [
@@ -67,7 +74,9 @@ class OpenCvSFaceProvider:
         self.model_version, self.model_metadata = model_fingerprint(
             self.detector_path, self.recognizer_path
         )
-        self._detector = cv2.FaceDetectorYN.create(str(self.detector_path), "", (320, 320))
+        self._detector = cv2.FaceDetectorYN.create(
+            str(self.detector_path), "", (320, 320), detection_threshold, 0.3, 5000
+        )
         self._recognizer = cv2.FaceRecognizerSF.create(str(self.recognizer_path), "")
 
     def embed(self, image: bytes) -> Sequence[FaceEmbedding]:
@@ -89,4 +98,9 @@ class OpenCvSFaceProvider:
 
 
 def configured_provider() -> FaceProvider:
-    return OpenCvSFaceProvider()
+    threshold = (
+        float(os.getenv("FOTU_SEARCH_DETECTION_THRESHOLD", "0.7"))
+        if os.getenv("FOTU_WORKER_MODE") == "face-search"
+        else 0.9
+    )
+    return OpenCvSFaceProvider(detection_threshold=threshold)

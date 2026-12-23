@@ -16,6 +16,11 @@ dev = [
 ]
 faces = ["opencv-contrib-python-headless>=4.10,<5", "numpy>=2,<3"]
 production = ["psycopg[binary,pool]>=3.2,<4", "boto3>=1.35,<2", "opencv-contrib-python-headless>=4.10,<5", "numpy>=2,<3"]
+imaging = [
+    "pillow>=11,<13",
+    "pillow-heif>=1,<2",
+    "rawpy>=0.25,<0.27",
+]
 
 [project.scripts]
 fotu-worker = "fotu_worker.__main__:main"
