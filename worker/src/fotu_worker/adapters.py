@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .contracts import JOB_ERROR_CODES, JOB_ERROR_RETRYABLE
+from .image_preview import PREVIEW_TYPES
 from .indexing import FaceIndexJob, PermanentIndexError, TransientIndexError
 
 
@@ -137,13 +138,14 @@ class PostgresIndexStore:
         try:
             with self.pool.connection() as conn:
                 row = conn.execute(
-                    "SELECT object_key FROM assets WHERE event_id = %s AND id = %s "
+                    "SELECT object_key, content_type FROM assets WHERE event_id = %s AND id = %s "
                     "AND status = 'uploaded'",
                     (event_id, asset_id),
                 ).fetchone()
             if row is None:
                 raise PermanentIndexError("Uploaded asset was not found in the claimed event")
-            result = self.s3_client.get_object(Bucket=self.bucket, Key=row[0])
+            key = f"{row[0]}.preview.jpg" if row[1] in PREVIEW_TYPES else row[0]
+            result = self.s3_client.get_object(Bucket=self.bucket, Key=key)
             return result["Body"].read()
         except PermanentIndexError:
             raise

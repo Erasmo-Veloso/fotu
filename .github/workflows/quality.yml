@@ -37,7 +37,7 @@ jobs:
         run: npm ci
 
       - name: Install worker dependencies
-        run: uv sync --locked --directory worker --extra dev
+        run: uv sync --locked --directory worker --extra dev --extra imaging
 
       - name: Lint application
         run: npm run lint
@@ -46,7 +46,7 @@ jobs:
         run: npm run typecheck
 
       - name: Lint worker
-        run: uv run --locked --directory worker ruff check .
+        run: uv run --locked --directory worker --extra dev --extra imaging ruff check .
 
       - name: Test worker
-        run: uv run --locked --directory worker pytest
+        run: uv run --locked --directory worker --extra dev --extra imaging pytest

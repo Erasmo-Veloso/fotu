@@ -6,6 +6,7 @@ import base64
 import hmac
 import json
 import os
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -49,6 +50,19 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
                     b"HTTP/1.1 503 Service Unavailable\r\n"
                     b"Retry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
                 )
+                # On Windows, closing with unread request bytes can reset the connection
+                # before the client receives the 503. Drain a bounded amount without parsing.
+                request.shutdown(socket.SHUT_WR)
+                request.settimeout(0.02)
+                remaining = 64 * 1024
+                try:
+                    while remaining:
+                        chunk = request.recv(min(remaining, 8192))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                except (TimeoutError, OSError):
+                    pass
             finally:
                 self.shutdown_request(request)
             return

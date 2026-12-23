@@ -76,10 +76,44 @@ O GitHub Actions executa estas verificações em cada pull request para `main` e
 
 ### Contas de fotógrafos
 
-A autenticação usa PostgreSQL. Aplique as migrações em `db/migrations` antes de iniciar a aplicação. O registo público está desactivado; crie a conta inicial numa operação administrativa, criando o hash com `hashPassword` em `lib/auth/password.ts` e guardando apenas esse hash em `accounts.password_hash`. As palavras-passe têm o limite de 72 bytes UTF-8 do bcrypt, aplicado igualmente na criação e no login. As sessões guardam somente o SHA-256 do token aleatório; o token é enviado num cookie `httpOnly`, `SameSite=Lax` e `Secure` em produção. A área protegida fica em `/photographer`.
+Para experimentar o Studio numa base local de desenvolvimento, defina uma palavra-passe de 12 a 72 bytes e execute o comando seguinte depois das migrações. A conta existente é preservada.
+
+```powershell
+$env:FOTU_DEMO_PASSWORD = "uma-palavra-passe-local"
+node --env-file=.env.local scripts/seed-local.mjs
+Remove-Item Env:FOTU_DEMO_PASSWORD
+```
+
+Inicie sessão em `/login` com `fotografo@fotu.local`. No evento, seleccione uma pasta ou ficheiros para carregar em massa. A fila envia até quatro fotografias em simultâneo, repete pedidos com falha e guarda os pendentes no IndexedDB do navegador. Ao voltar ao mesmo evento no mesmo navegador, use **Retomar / repetir pendentes**. O espaço disponível depende da quota do navegador. O processamento no servidor continua após a conclusão de cada carregamento.
+
+### Google Drive
+
+1. No Google Cloud Console, active a **Google Drive API** e configure o ecrã de consentimento OAuth.
+2. Crie um cliente OAuth do tipo **Web application** e adicione as origens JavaScript autorizadas, por exemplo `http://127.0.0.1:3000` e `http://localhost:3000`.
+3. Coloque o ID público em `NEXT_PUBLIC_GOOGLE_CLIENT_ID` no `.env.local` e reinicie o servidor Next.js.
+4. No evento, cole a ligação da pasta, seleccione **Ligar e importar** e autorize a leitura no Google.
+
+A integração usa o âmbito `drive.readonly`, que permite ler o Drive da conta autorizada. Consulte os [âmbitos e requisitos de verificação do Google](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) antes de disponibilizar a aplicação a terceiros. São incluídas subpastas e imagens até 50 MiB. A importação exige a página aberta; se for interrompida, autorize novamente a pasta. O identificador do ficheiro evita duplicações no mesmo evento. Alterações posteriores ao mesmo ficheiro do Drive não substituem a cópia importada.
+
+Para ficheiros recebidos por WeTransfer ou outros serviços, descarregue e extraia a pasta no computador e seleccione-a no Studio. Dropbox e OneDrive ficam para uma integração posterior.
+
+O fotógrafo pode criar conta em `/registar` e recuperar o acesso em `/recuperar-conta`. Recebe uma ligação válida durante uma hora e define a palavra-passe após abrir a ligação. As ligações são de utilização única. A recuperação termina as sessões existentes. As contas anteriores à migração são preservadas.
+
+Para testar localmente, defina `FOTU_DEV_MAIL_LOG=true` em `.env.local` e reinicie o servidor. As ligações aparecem no terminal do Next.js. São credenciais temporárias e devem ser mantidas privadas. Em produção, configure `RESEND_API_KEY`, `FOTU_MAIL_FROM` com um remetente de domínio verificado e `NEXT_PUBLIC_APP_URL` com a origem HTTPS pública. O envio real exige um domínio verificado no Resend. O modo de terminal está desactivado em produção.
+
+Aplique as migrações em `db/migrations` por ordem antes de iniciar a aplicação, incluindo `012_account_challenges.sql`. As palavras-passe novas exigem pelo menos 12 caracteres e até 72 bytes UTF-8. As sessões guardam somente o SHA-256 do token aleatório; o token é enviado num cookie `httpOnly`, `SameSite=Lax` e `Secure` em produção. A área protegida fica em `/photographer`.
+
+Consulte [Preparação para publicação](docs/publicacao-gratuita.md) para as opções e limites do piloto gratuito.
 
 Login is limited to five attempts per 15-minute window per trusted-client/email pair and 1,000 attempts per 15-minute window per client. Both limits are checked before account lookup and bcrypt; an exhausted pair is blocked with the same generic response, including for valid credentials. In production, set `FOTU_TRUSTED_CLIENT_IP_HEADER=x-real-ip` only when a trusted reverse proxy overwrites that header, and configure `REDIS_URL`; missing proxy configuration or Redis availability fails closed with a temporary service error. The per-client cap returns the same generic rate-limit response for every email from that client. Without Redis in local development and tests, a process-local fallback uses a bounded aggregate bucket and a map capped at 10,000 active keys; new keys are denied when full until expired entries are pruned. Client-supplied forwarding headers are ignored unless the trusted header is configured.
 
+
+### HEIC e RAW
+
+Para gerar pré-visualizações JPEG no servidor, instale as dependências de imagem
+com `uv sync --locked --extra imaging --directory worker`. Os originais são
+preservados. Consulte [a configuração](worker/README.md#pré-visualizações-heic-e-raw)
+para os formatos e limites suportados.
 
 ### Stale upload cleanup
 

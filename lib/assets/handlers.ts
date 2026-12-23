@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { MAX_PHOTO_BYTES } from "../uploads/limits";
+import { IMAGE_TYPES, needsImagePreview } from "../uploads/formats";
+export { IMAGE_TYPES } from "../uploads/formats";
 
-export const MAX_ASSET_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_ASSET_SIZE_BYTES = MAX_PHOTO_BYTES;
 export function uploadPostConditions(contentType: string): Array<["content-length-range", number, number] | ["eq", string, string]> {
   return [["content-length-range", 1, MAX_ASSET_SIZE_BYTES], ["eq", "$Content-Type", contentType]];
 }
-export const IMAGE_TYPES: Record<string, string> = {
-  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
-};
+export class InvalidPreviewImage extends Error {}
 export type AssetStore = {
   ownsEvent(accountId: string, eventPublicId: string): Promise<{ id: string } | null>;
   create(input: { accountId: string; eventId: string; objectKey: string; stagingKey: string; contentType: string; sizeBytes: number }): Promise<{ publicId: string }>;
@@ -20,6 +21,7 @@ export type ObjectInspector = {
   inspect(key: string): Promise<{ sizeBytes: number; prefix: Uint8Array; etag?: string } | null>;
   finalize(stagingKey: string, objectKey: string, etag?: string): Promise<void>;
   delete(key: string): Promise<void>;
+  preparePreview?(sourceKey: string, objectKey: string, etag: string | undefined, contentType: string): Promise<void>;
 };
 type Account = { id: string } | null;
 
@@ -29,6 +31,20 @@ export function detectImageType(bytes: Uint8Array): string | null {
   if (bytes.length >= 6 && (new TextDecoder().decode(bytes.subarray(0, 6)) === "GIF87a" || new TextDecoder().decode(bytes.subarray(0, 6)) === "GIF89a")) return "image/gif";
   if (bytes.length >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP") return "image/webp";
   return null;
+}
+
+export function matchesImageType(bytes: Uint8Array, contentType: string): boolean {
+  if (!needsImagePreview(contentType)) return detectImageType(bytes) === contentType;
+  const ascii = (start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
+  if (contentType === "image/heic" || contentType === "image/heif") {
+    return bytes.length >= 12 && ascii(4, 8) === "ftyp" &&
+      ["heic", "heix", "hevc", "hevx", "mif1", "msf1"].includes(ascii(8, 12));
+  }
+  if (contentType === "image/x-canon-cr3") return bytes.length >= 12 && ascii(4, 8) === "ftyp" && ascii(8, 12) === "crx ";
+  return bytes.length >= 4 && (
+    [0x49, 0x49, 0x2a, 0].every((v, i) => bytes[i] === v) ||
+    [0x4d, 0x4d, 0, 0x2a].every((v, i) => bytes[i] === v)
+  );
 }
 
 export function createUploadUrlHandler(getAccount: () => Promise<Account>, store: AssetStore, signer: UploadSigner) {
@@ -65,11 +81,22 @@ export function createCompleteUploadHandler(getAccount: () => Promise<Account>, 
     if (asset.status === "cleaning") return Response.json({ error: "Upload expirado." }, { status: 409 });
     const stagingObject = await inspector.inspect(asset.stagingKey);
     const object = stagingObject ?? await inspector.inspect(asset.objectKey);
-    const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && detectImageType(object.prefix) === asset.contentType && (!stagingObject || typeof stagingObject.etag === "string");
+    const valid = object !== null && object.sizeBytes >= 1 && object.sizeBytes <= MAX_ASSET_SIZE_BYTES && matchesImageType(object.prefix, asset.contentType) && (!stagingObject || typeof stagingObject.etag === "string");
     if (!valid) {
       if (object) await inspector.delete(stagingObject ? asset.stagingKey : asset.objectKey);
       await store.setStatus(asset.id, "rejected");
       return Response.json({ error: "Upload inválido." }, { status: 422 });
+    }
+    if (needsImagePreview(asset.contentType)) {
+      if (!inspector.preparePreview) throw new Error("Conversão de imagem indisponível.");
+      try {
+        await inspector.preparePreview(stagingObject ? asset.stagingKey : asset.objectKey, asset.objectKey, object.etag, asset.contentType);
+      } catch (error) {
+        if (!(error instanceof InvalidPreviewImage)) throw error;
+        await inspector.delete(stagingObject ? asset.stagingKey : asset.objectKey);
+        await store.setStatus(asset.id, "rejected");
+        return Response.json({ error: "Não foi possível descodificar esta imagem HEIC/RAW." }, { status: 422 });
+      }
     }
     if (stagingObject) await inspector.finalize(asset.stagingKey, asset.objectKey, stagingObject.etag);
     await store.setStatus(asset.id, "uploaded", object.sizeBytes);
