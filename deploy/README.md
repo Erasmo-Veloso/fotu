@@ -1,6 +1,6 @@
 # VPS deployment
 
-The production Compose stack runs the Fotu web app, PostgreSQL, Redis, private MinIO storage, both Python workers and Caddy. Only Caddy publishes host ports. Its `X-Real-IP` header is used by the application for request limits.
+The production Compose stack runs the Fotu web app, PostgreSQL, Redis, private MinIO storage, both Python workers and Caddy. The pinned MinIO and client images come from a community build of MinIO's archived source, as upstream no longer publishes its community Docker images. Only Caddy publishes host ports. Its `X-Real-IP` header is used by the application for request limits.
 
 ## DNS and HTTPS
 

@@ -126,7 +126,7 @@ services:
     networks: [internal]
 
   minio:
-    image: minio/minio:latest
+    image: netvark/minio:latest@sha256:77281ea99af0d02e2880e91d345bf81cae584454aedffbb7912331774f42d4bf
     restart: unless-stopped
     command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
     environment:
@@ -137,7 +137,7 @@ services:
     networks: [internal]
 
   storage-setup:
-    image: minio/mc:latest
+    image: netvark/mc:latest@sha256:e3f00efe7528001269aec430d74809b57123d8f280afaa8a31d5cc95000c8803
     restart: "no"
     depends_on: [minio]
     entrypoint: ["/bin/sh", "-c"]
