@@ -35,7 +35,7 @@ COPY --from=build --chown=1000:1000 /app/db ./db
 COPY --from=build --chown=1000:1000 /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=build --chown=1000:1000 /app/scripts/fetch-face-models.py ./scripts/fetch-face-models.py
 COPY --from=python-dependencies --chown=1000:1000 /app/worker ./worker
-RUN useradd --uid 1000 --create-home fotu && chown -R fotu:fotu /app
+RUN install -d -o 1000 -g 1000 /app/worker/models && useradd --uid 1000 --create-home fotu && chown -R fotu:fotu /app
 USER fotu
 EXPOSE 3000 8081
 CMD ["sh", "-c", "node scripts/migrate.mjs && node server.js"]
