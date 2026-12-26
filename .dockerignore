@@ -1,0 +1,12 @@
+.git
+.next
+node_modules
+.env*
+!.env.example
+deploy/.env.production
+worker/.venv
+worker/models
+__pycache__
+*.log
+coverage
+dist

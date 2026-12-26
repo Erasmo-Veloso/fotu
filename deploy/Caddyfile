@@ -1,0 +1,10 @@
+{$APP_HOST} {
+  encode zstd gzip
+  reverse_proxy web:3000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+
+{$STORAGE_HOST} {
+  reverse_proxy minio:9000
+}
