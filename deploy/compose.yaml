@@ -132,6 +132,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_API_CORS_ALLOW_ORIGIN: https://${APP_HOST}
     volumes:
       - minio_data:/data
     networks: [internal]
@@ -145,12 +146,9 @@ services:
       - >-
         until mc alias set fotu http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
         mc mb --ignore-existing fotu/fotu;
-        printf '<CORSConfiguration><CORSRule><AllowedOrigin>https://%s</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedMethod>POST</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>' "$$APP_HOST" > /tmp/cors.xml;
-        mc cors set fotu/fotu /tmp/cors.xml;
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      APP_HOST: ${APP_HOST}
     networks: [internal]
 
   caddy:
