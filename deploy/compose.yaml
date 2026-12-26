@@ -145,7 +145,7 @@ services:
       - >-
         until mc alias set fotu http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
         mc mb --ignore-existing fotu/fotu;
-        printf '[{"AllowedOrigins":["https://%s"],"AllowedMethods":["GET","HEAD","POST"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]' "$$APP_HOST" > /tmp/cors.json;
+        printf '{"CORSRules":[{"AllowedOrigins":["https://%s"],"AllowedMethods":["GET","HEAD","POST"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]}' "$$APP_HOST" > /tmp/cors.json;
         mc cors set fotu/fotu /tmp/cors.json;
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
