@@ -38,6 +38,6 @@ export async function POST(request: Request, context: { params: Promise<{ public
   if (asset.status !== "pending" || asset.content_type !== contentType) {
     return Response.json({ error: "A importação anterior expirou ou foi recusada." }, { status: 409 });
   }
-  const upload = await s3UploadSigner.signPost({ key: asset.staging_key, contentType });
-  return Response.json({ asset_id: asset.public_id, status: "pending", upload_url: upload.url, fields: upload.fields });
+  const upload = await s3UploadSigner.signPut({ key: asset.staging_key, contentType });
+  return Response.json({ asset_id: asset.public_id, status: "pending", upload_url: upload.url, method: "PUT", headers: { "content-type": contentType } });
 }

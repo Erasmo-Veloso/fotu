@@ -4,9 +4,6 @@ import { IMAGE_TYPES, needsImagePreview } from "../uploads/formats";
 export { IMAGE_TYPES } from "../uploads/formats";
 
 export const MAX_ASSET_SIZE_BYTES = MAX_PHOTO_BYTES;
-export function uploadPostConditions(contentType: string): Array<["content-length-range", number, number] | ["eq", string, string]> {
-  return [["content-length-range", 1, MAX_ASSET_SIZE_BYTES], ["eq", "$Content-Type", contentType]];
-}
 export class InvalidPreviewImage extends Error {}
 export type AssetStore = {
   ownsEvent(accountId: string, eventPublicId: string): Promise<{ id: string } | null>;
@@ -16,7 +13,7 @@ export type AssetStore = {
   claimExpiredPending(): Promise<Array<{ id: string; stagingKey: string }>>;
   finishCleanup(assetId: string): Promise<void>;
 };
-export type UploadSigner = { signPost(input: { key: string; contentType: string }): Promise<{ url: string; fields: Record<string, string> }> };
+export type UploadSigner = { signPut(input: { key: string; contentType: string }): Promise<{ url: string }> };
 export type ObjectInspector = {
   inspect(key: string): Promise<{ sizeBytes: number; prefix: Uint8Array; etag?: string } | null>;
   finalize(stagingKey: string, objectKey: string, etag?: string): Promise<void>;
@@ -65,8 +62,8 @@ export function createUploadUrlHandler(getAccount: () => Promise<Account>, store
     const key = `events/${event.id}/${randomUUID()}${extension}`;
     const stagingKey = `staging/${event.id}/${randomUUID()}${extension}`;
     const asset = await store.create({ accountId: account.id, eventId: event.id, objectKey: key, stagingKey, contentType, sizeBytes: sizeBytes as number });
-    const upload = await signer.signPost({ key: stagingKey, contentType });
-    return Response.json({ asset_id: asset.publicId, upload_url: upload.url, method: "POST", fields: upload.fields, expires_in: 300 }, { status: 201 });
+    const upload = await signer.signPut({ key: stagingKey, contentType });
+    return Response.json({ asset_id: asset.publicId, upload_url: upload.url, method: "PUT", headers: { "content-type": contentType }, expires_in: 300 }, { status: 201 });
   };
 }
 

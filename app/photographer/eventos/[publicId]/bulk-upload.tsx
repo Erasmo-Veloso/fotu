@@ -44,7 +44,7 @@ export default function BulkUpload({ eventId, onUploaded }: { eventId: string; o
   async function upload(item: LocalUpload): Promise<"new" | "existing"> {
     const contentType = imageTypeForName(item.file.name);
     if (!contentType || !item.file.size || item.file.size > MAX_PHOTO_BYTES) throw new Error("Use uma imagem suportada até 50 MiB.");
-    let signed: { status?: string; asset_id?: string; upload_url?: string; fields?: Record<string, string> };
+    let signed: { status?: string; asset_id?: string; upload_url?: string; method?: "PUT"; headers?: Record<string, string> };
     if (item.assetId) {
       try { signed = await request(`${base}/${item.assetId}/upload-url`); }
       catch (error) {
@@ -64,11 +64,8 @@ export default function BulkUpload({ eventId, onUploaded }: { eventId: string; o
       await saveUploads([item]);
     }
     if (signed.status === "uploaded") return "existing";
-    if (!signed.upload_url || !signed.fields) throw new Error("Endereço de carregamento inválido.");
-    const form = new FormData();
-    Object.entries(signed.fields).forEach(([key, value]) => form.append(key, value));
-    form.append("file", item.file);
-    const response = await fetch(signed.upload_url, { method: "POST", body: form });
+    if (!signed.upload_url || signed.method !== "PUT" || !signed.headers) throw new Error("Endereço de carregamento inválido.");
+    const response = await fetch(signed.upload_url, { method: signed.method, headers: signed.headers, body: item.file });
     if (!response.ok) throw new Error("O armazenamento recusou o ficheiro.");
     await request(`${base}/${item.assetId}/complete`);
     return "new";
