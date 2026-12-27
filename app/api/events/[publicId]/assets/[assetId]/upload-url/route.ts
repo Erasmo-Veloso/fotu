@@ -14,6 +14,6 @@ export async function POST(_request: Request, context: { params: Promise<{ publi
   if (!asset) return Response.json({ error: "Ficheiro não encontrado." }, { status: 404 });
   if (asset.status === "uploaded") return Response.json({ status: "uploaded" });
   if (asset.status !== "pending") return Response.json({ error: "Carregamento expirado ou recusado." }, { status: 409 });
-  const upload = await s3UploadSigner.signPost({ key: asset.stagingKey, contentType: asset.contentType });
-  return Response.json({ status: "pending", upload_url: upload.url, fields: upload.fields });
+  const upload = await s3UploadSigner.signPut({ key: asset.stagingKey, contentType: asset.contentType });
+  return Response.json({ status: "pending", upload_url: upload.url, method: "PUT", headers: { "content-type": asset.contentType } });
 }

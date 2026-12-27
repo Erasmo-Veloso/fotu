@@ -1,7 +1,6 @@
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { uploadPostConditions, type ObjectInspector, type UploadSigner } from "./handlers";
+import type { ObjectInspector, UploadSigner } from "./handlers";
 import { convertImagePreview } from "./image-preview";
 import { displayObjectKey } from "../uploads/formats";
 import { MAX_PHOTO_BYTES } from "../uploads/limits";
@@ -17,8 +16,9 @@ export async function createTemporaryDownloadUrl(key: string) {
   return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: 60 });
 }
 export const s3UploadSigner: UploadSigner = {
-  async signPost({ key, contentType }) {
-    return createPresignedPost(client, { Bucket: bucket(), Key: key, Expires: 300, Fields: { "Content-Type": contentType }, Conditions: uploadPostConditions(contentType) });
+  async signPut({ key, contentType }) {
+    const url = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }), { expiresIn: 300 });
+    return { url };
   },
 };
 export const s3ObjectInspector: ObjectInspector = {

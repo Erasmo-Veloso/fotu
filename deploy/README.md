@@ -20,6 +20,8 @@ Edit `deploy/.env.production`. Set `APP_HOST`, `STORAGE_HOST`, an operational `A
 
 After the app hostname is decided, add `https://<APP_HOST>` to the Google OAuth client's authorised JavaScript origins. Add the host to the OAuth consent configuration and use the authorised test user while the app remains in testing. The app requests `drive.readonly`; public distribution can require Google's restricted-scope review.
 
+The default S3-compatible store is the private MinIO service in this stack. To use Cloudflare R2 instead, set `S3_ENDPOINT` to the account's R2 S3 API endpoint, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_REGION=auto`. Keep the R2 bucket private and configure bucket CORS to allow only `https://<APP_HOST>` with `PUT`, `GET`, and `HEAD` methods and the `content-type` header. The app uploads with short-lived signed `PUT` URLs.
+
 Set `RESEND_API_KEY` and `FOTU_MAIL_FROM` after verifying a sender domain with Resend. Without those values, production account registration and password recovery cannot send email.
 
 Build the image, download the face models into the persistent Docker volume, then start the stack.
@@ -31,6 +33,6 @@ docker compose --env-file deploy/.env.production -f deploy/compose.yaml up -d
 docker compose --env-file deploy/.env.production -f deploy/compose.yaml ps
 ```
 
-The web service applies numbered SQL migrations once before starting. PostgreSQL, Redis, MinIO, models and Caddy certificates use persistent Docker volumes. Back up the PostgreSQL database and MinIO data to a location outside this VPS before uploading real events. A VPS disk by itself is not a backup.
+The web service applies numbered SQL migrations once before starting. PostgreSQL, Redis, MinIO, models and Caddy certificates use persistent Docker volumes. Back up the PostgreSQL database and any local MinIO data to a location outside this VPS before uploading real events. A VPS disk by itself is not a backup.
 
 Inspect logs with `docker compose --env-file deploy/.env.production -f deploy/compose.yaml logs -f web face-index face-search caddy`. Do not publish port 3000, 5432, 6379, 9000, 9001 or 8081 directly.

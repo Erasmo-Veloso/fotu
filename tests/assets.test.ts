@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { createAssetCleanupHandler } from "../lib/assets/cleanup";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createCompleteUploadHandler, createUploadUrlHandler, detectImageType, MAX_ASSET_SIZE_BYTES, uploadPostConditions, type AssetStore, type ObjectInspector, type UploadSigner } from "../lib/assets/handlers";
+import { createCompleteUploadHandler, createUploadUrlHandler, detectImageType, MAX_ASSET_SIZE_BYTES, type AssetStore, type ObjectInspector, type UploadSigner } from "../lib/assets/handlers";
 
 function fixture(owned = true) {
   const created: Parameters<AssetStore["create"]>[0][] = [];
-  const signed: Parameters<UploadSigner["signPost"]>[0][] = [];
+  const signed: Parameters<UploadSigner["signPut"]>[0][] = [];
   const states: string[] = [];
   const verifiedSizes: number[] = [];
   const store: AssetStore = {
@@ -17,7 +17,7 @@ function fixture(owned = true) {
     async claimExpiredPending() { return []; },
     async finishCleanup() {},
   };
-  const signer: UploadSigner = { async signPost(input) { signed.push(input); return { url: "https://storage.invalid/post", fields: { key: input.key, "Content-Type": input.contentType, policy: "signed-policy" } }; } };
+  const signer: UploadSigner = { async signPut(input) { signed.push(input); return { url: "https://storage.invalid/put" }; } };
   return { created, signed, states, verifiedSizes, store, handler: createUploadUrlHandler(async () => ({ id: "account-a" }), store, signer) };
 }
 const request = (body: unknown) => new Request("http://localhost", { method: "POST", body: JSON.stringify(body) });
@@ -30,7 +30,7 @@ describe("asset upload handlers", () => {
     const unauthenticated = createUploadUrlHandler(async () => null, {} as AssetStore, {} as UploadSigner);
     assert.equal((await unauthenticated(request(valid), "event-public")).status, 401);
   });
-  it("associates the asset and presigned POST with the owned event using an opaque key", async () => {
+  it("associates the asset and presigned PUT with the owned event using an opaque key", async () => {
     const { handler, created, signed } = fixture();
     const response = await handler(request(valid), "event-public");
     assert.equal(response.status, 201);
@@ -41,10 +41,7 @@ describe("asset upload handlers", () => {
     assert.notEqual(created[0].objectKey, created[0].stagingKey);
     assert.equal(created[0].objectKey.includes("photo"), false);
     assert.deepEqual(signed, [{ key: created[0].stagingKey, contentType: "image/png" }]);
-    assert.deepEqual(await response.json(), { asset_id: "asset-public", upload_url: "https://storage.invalid/post", method: "POST", fields: { key: created[0].stagingKey, "Content-Type": "image/png", policy: "signed-policy" }, expires_in: 300 });
-  });
-  it("enforces the POST content length policy and MIME condition", () => {
-    assert.deepEqual(uploadPostConditions("image/png"), [["content-length-range", 1, MAX_ASSET_SIZE_BYTES], ["eq", "$Content-Type", "image/png"]]);
+    assert.deepEqual(await response.json(), { asset_id: "asset-public", upload_url: "https://storage.invalid/put", method: "PUT", headers: { "content-type": "image/png" }, expires_in: 300 });
   });
   it("enforces paired image extensions and declared size limits", async () => {
     const { handler, created } = fixture();

@@ -21,11 +21,11 @@ services:
       ASSET_CLEANUP_SECRET: ${ASSET_CLEANUP_SECRET}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       FOTU_MAIL_FROM: ${FOTU_MAIL_FROM:-}
-      S3_ENDPOINT: https://${STORAGE_HOST}
-      S3_BUCKET: fotu
-      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      S3_REGION: us-east-1
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://${STORAGE_HOST}}
+      S3_BUCKET: ${S3_BUCKET:-fotu}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER}}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD}}
+      S3_REGION: ${S3_REGION:-us-east-1}
       S3_FORCE_PATH_STYLE: "true"
       FOTU_IMAGE_PYTHON: /app/worker/.venv/bin/python
       FOTU_YUNET_MODEL: /app/worker/models/face_detection_yunet_2023mar.onnx
@@ -53,11 +53,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       DATABASE_SSL: "false"
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      S3_ENDPOINT: https://${STORAGE_HOST}
-      S3_BUCKET: fotu
-      S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      S3_REGION: us-east-1
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://${STORAGE_HOST}}
+      S3_BUCKET: ${S3_BUCKET:-fotu}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER}}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD}}
+      S3_REGION: ${S3_REGION:-us-east-1}
       S3_FORCE_PATH_STYLE: "true"
       FOTU_YUNET_MODEL: /app/worker/models/face_detection_yunet_2023mar.onnx
       FOTU_SFACE_MODEL: /app/worker/models/face_recognition_sface_2021dec.onnx
