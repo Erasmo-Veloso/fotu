@@ -20,7 +20,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.15.0
           cache: npm
 
       - name: Set up Python
@@ -31,6 +31,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
         with:
+          version: "0.6.14"
           enable-cache: true
 
       - name: Install JavaScript dependencies
@@ -41,6 +42,9 @@ jobs:
 
       - name: Lint application
         run: npm run lint
+
+      - name: Validate pilot readiness package
+        run: npm run pilot:validate
 
       - name: Typecheck application
         run: npm run typecheck

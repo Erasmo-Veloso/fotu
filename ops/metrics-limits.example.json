@@ -1,0 +1,5 @@
+{
+  "error_rate": 0.02,
+  "inconclusive_rate": 0.10,
+  "latency_p95_ms": 2000
+}
