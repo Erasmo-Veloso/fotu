@@ -211,6 +211,28 @@ button:disabled { cursor: wait; opacity: .65; }
 .marketing .step h3 { margin-top: 24px; }
 .marketing-value .source-note .motion-icon { margin-bottom: 18px; }
 .marketing-value .source-note p + strong { display: block; margin-top: 8px; }
+.marketing-footer { align-items: center; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 13px; justify-content: space-between; margin-top: 72px; padding-top: 24px; }
+.marketing-footer nav, .legal-footer { align-items: center; display: flex; flex-wrap: wrap; gap: 20px; }
+.marketing-footer a, .legal-footer a, .account-legal a { color: #5031c9; text-decoration: underline; text-underline-offset: 3px; }
+.account-legal { color: #686477; font-size: 13px; line-height: 1.55; margin: 18px 0 0; }
+.legal-shell { margin: 0 auto; max-width: 980px; padding: 28px 32px 64px; }
+.legal-nav { align-items: center; display: flex; justify-content: space-between; }
+.legal-nav img { display: block; height: auto; width: 142px; }
+.legal-nav > a:last-child { color: #5031c9; font-size: 14px; font-weight: 700; }
+.legal-document { background: white; border: 1px solid var(--line); border-radius: 22px; margin: 50px auto 32px; max-width: 780px; padding: clamp(24px, 5vw, 58px); }
+.legal-document .eyebrow { margin-bottom: 16px; }
+.legal-document h1 { font-size: clamp(38px, 6vw, 58px); letter-spacing: -0.06em; line-height: 1; margin-bottom: 18px; }
+.legal-intro { color: var(--muted); font-size: 17px; line-height: 1.6; }
+.legal-updated { color: var(--muted); font-size: 13px; margin-bottom: 34px; }
+.legal-document section { border-top: 1px solid var(--line); padding: 24px 0 4px; }
+.legal-document section h2 { font-size: 22px; letter-spacing: -0.04em; line-height: 1.2; margin-bottom: 12px; }
+.legal-document section p, .legal-document li { color: #393641; font-size: 15px; line-height: 1.7; }
+.legal-document ul { margin: 0 0 16px; padding-left: 22px; }
+.legal-document li + li { margin-top: 8px; }
+.legal-contact { background: #f0edff; border-radius: 12px; margin: 24px 0 0; padding: 16px; }
+.legal-contact a { color: #5031c9; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.legal-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; justify-content: center; margin: 0 auto; max-width: 780px; padding-top: 20px; }
+@media (max-width: 600px) { .legal-shell { padding: 20px 18px 48px; } .legal-document { margin-top: 34px; } .marketing-footer { align-items: start; flex-direction: column; gap: 16px; } }
 @media (max-width: 700px) {
   .marketing .hero { padding: 48px 0 64px; gap: 36px; }
   .hero-video { max-width: 380px; aspect-ratio: 9 / 16; border-radius: 22px; }

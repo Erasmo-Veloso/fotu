@@ -23,5 +23,6 @@ export default async function PublicEvent({ params }: { params: Promise<{ public
     {event.search_enabled && (searchConfigured ? <div id="pesquisa" className="public-search-section"><Gallery publicId={publicId} galleryAvailable={Boolean(photos)}/></div> :
       <p className="workspace-hint">A pesquisa por selfie está temporariamente indisponível.</p>)}
     {photos && <PublicPhotos publicId={publicId} initial={photos}/>}
+    <footer className="legal-footer"><Link href="/privacidade">Privacidade</Link><Link href="/termos">Termos de Uso</Link><a href="mailto:info@fotu.it.ao">Contacto</a></footer>
   </main>;
 }
