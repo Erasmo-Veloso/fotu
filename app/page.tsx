@@ -46,5 +46,6 @@ export default function Home() {
       </div>
       <div className="source-note"><MotionIcon name="selfie" /><strong>Cada convidado encontra-se</strong><p>Com uma selfie, e com o seu consentimento, cada pessoa procura as suas fotografias na galeria do evento.</p><strong>As suas fotografias, de onde estiverem</strong><p>Importe directamente do Google Drive ou carregue ficheiros do computador. Para o WeTransfer, descarregue os ficheiros e seleccione-os no Studio.</p></div>
     </section>
+    <footer className="marketing-footer"><span>© Fotu</span><nav aria-label="Informação legal"><Link href="/privacidade">Política de Privacidade</Link><Link href="/termos">Termos de Uso</Link><a href="mailto:info@fotu.it.ao">Contacto</a></nav></footer>
   </main>;
 }

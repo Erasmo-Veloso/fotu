@@ -62,6 +62,7 @@ export default function AccountForm({ mode }: { mode: Mode }) {
         <button className="studio-primary" disabled={busy}>{busy ? "A processar…" : content[mode].button}</button>
         {error && <p role="alert" className="state-error">{error}</p>}
       </form>}
+      {mode === "signup" && <p className="account-legal">Ao criar uma conta, aceita os <Link href="/termos">Termos de Uso</Link> e confirma que leu a <Link href="/privacidade">Política de Privacidade</Link>.</p>}
       <div className="account-links"><Link href="/login">Voltar ao início de sessão</Link>
         {(mode === "reset" || mode === "complete-reset") && <Link href="/recuperar-conta">Pedir nova ligação</Link>}
         {mode === "complete-signup" && <Link href="/registar">Pedir nova ligação</Link>}
