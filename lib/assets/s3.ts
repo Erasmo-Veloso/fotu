@@ -9,6 +9,9 @@ const client = new S3Client({
   region: process.env.S3_REGION ?? "us-east-1",
   endpoint: process.env.S3_ENDPOINT || undefined,
   forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true",
+  // Presigned browser PUTs have no body when the signature is generated.
+  // Avoid signing the SDK's default CRC32 for that empty body.
+  requestChecksumCalculation: "WHEN_REQUIRED",
   credentials: process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY ? { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } : undefined,
 });
 function bucket() { if (!process.env.S3_BUCKET) throw new Error("S3_BUCKET is required"); return process.env.S3_BUCKET; }
